@@ -5,7 +5,7 @@ package keka_samples.models;
 vajram describeAccount(string id)
     out string
     permit callers `outsideProcess public {
-  Account account =
+  def account: -*Account =
       new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 150); history = []);
 
   { account.owner }

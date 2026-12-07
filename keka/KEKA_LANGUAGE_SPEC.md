@@ -21,7 +21,10 @@ TODO
 
 ### Vajram
 
-A vajram is the basic unit of work in keka. The closest analog t a traditional programming construct is a function. But to be more precise, a vajram provides a function-like interface to its callers - it accepts inputs and produces an output. But underneath, it is a collection of functions that may execute independently to orchestrate the computation of the final response. A vajram definition has the following parts
+A vajram is the basic unit of work in keka. The closest analog t a traditional programming construct is a function. But
+to be more precise, a vajram provides a function-like interface to its callers - it accepts inputs and produces an
+output. But underneath, it is a collection of functions that may execute independently to orchestrate the computation of
+the final response. A vajram definition has the following parts
 
 * The
   `vajram` keyword.
@@ -55,7 +58,8 @@ A vajram is the basic unit of work in keka. The closest analog t a traditional p
 * Vajram control block: The vajram control block is enclosed in curly braces
   `{}`. A vajram control
   block contains a list of zero or more dependency facets followed by a single output block.
-* Vajram dependency: A vajram dependency declares that a vajram depends on another vajram's output and assigns that output to a
+* Vajram dependency: A vajram dependency declares that a vajram depends on another vajram's output and assigns that
+  output to a
   `dependency facet` - a variable which can be used elsewhere in the vajram.
 * Output block: The output block in enclosed in a set of
   `{}` prefixed with the keyword
@@ -78,39 +82,381 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
 `type marker
 ```
 
-* Parameters are written `Type name` (with an optional constant default `= value`), separated by commas; a trailing comma is allowed. With no parameters the parentheses are optional (a marker annotation).
+* Parameters are written `Type name` (with an optional constant default `= value`), separated by commas; a trailing
+  comma is allowed. With no parameters the parentheses are optional (a marker annotation).
 * A parameter type is a primitive, `string`, or a list of those (`[T]`).
-* Annotation arguments and defaults must be compile-time constants: literals, arrays, `+` and `*` over constants (`*` binds tighter), and named constants. Calls, variables and `new` are syntax errors.
-* `` `target(kinds = [...]) `` says where the annotation may be written: `VAJRAM`, `INPUT`, `OUTPUT`, `FACET`, `DEPENDENCY`, `INJECTION`, `CALLERS`, `PACKAGE`, `MODEL`, `FIELD`. Without it the annotation is allowed nowhere.
-* A use is checked against its definition at every site: unknown or repeated parameters, a missing required parameter, a value of the wrong type, and a wrong target are compile errors. Annotations with no definition (such as `` `batched ``) are not checked.
+* Annotation arguments and defaults must be compile-time constants: literals, arrays, `+` and `*` over constants (`*`
+  binds tighter), and named constants. Calls, variables and `new` are syntax errors.
+* `` `target(kinds = [...]) `` says where the annotation may be written: `VAJRAM`, `INPUT`, `OUTPUT`, `FACET`,
+  `DEPENDENCY`, `INJECTION`, `CALLERS`, `PACKAGE`, `MODEL`, `FIELD`. Without it the annotation is allowed nowhere.
+* A use is checked against its definition at every site: unknown or repeated parameters, a missing required parameter, a
+  value of the wrong type, and a wrong target are compile errors. Annotations with no definition (such as
+  `` `batched ``) are not checked.
 * `` `idField `` is built in (target `FIELD`) and cannot be redefined.
 
-### Models
+### Memory model
 
-All data is a model. A model is declared with `model`, a parenthesised list of fields separated by `;` (a trailing `;` is allowed):
+Keka code runs in a garbage-collected (GC) mode and in a non-GC mode. Non-GC mode is Rust-style: memory is freed
+deterministically, at points defined by the program, without a garbage collector that scans the heap. The same code
+must compile and behave the same in both modes, so the compiler tracks ownership in both. Developers never declare
+lifetimes.
+
+#### Owned values and storage
+
+| Form   | Meaning                                                           |
+|--------|-------------------------------------------------------------------|
+| `T t`  | An owned, immutable value.                                        |
+| `*T t` | An owned, mutable value. All its fields are mutable, recursively. |
+
+Every value exists only after its model's [`start`](#start) has succeeded.
+
+* The compiler decides where a value is stored (stack or heap), and whether it is reached through a pointer. Programs
+  cannot observe the difference. Controlling placement (for example with `` `local ``) is an advanced feature that
+  needs extra ceremony.
+* Every value is owned by exactly one [scope](#scopes).
+* A value is never copied implicitly. A copy is made only by an explicit `copy`.
+
+#### Scopes
+
+* All data is owned by a **scope**. A scope is a vajram invocation together with all of its transitive dependencies.
+  Every [block](#blocks) is an anonymous vajram, so every block is a scope too.
+  Data belongs to the scope of the vajram that creates it, including long-lived structures such as collections and
+  caches. Application-wide data is data owned by the root vajram's scope.
+* When a vajram invocation completes, everything its scope owns is freed at once, except data that escapes it (see
+  below). A failed invocation's scope is discarded whole.
+* **Pointers point outward.** Data may point to data owned by its own scope or by an enclosing scope, never to data
+  owned by an inner scope, because inner scopes end first. So model fields and collection elements may refer to data
+  they do not own, provided it is owned by the same or an enclosing scope. The compiler checks this against the call
+  tree. No lifetime annotations are needed.
+* **Destination passing.** Data that escapes a vajram is allocated directly in the scope it escapes to. It is never
+  copied there when the vajram completes. The compiler infers where each allocation goes. Each vajram receives hidden
+  destinations: one for its output (the caller's scope), and one for each mutable borrow (the scope that owns the
+  borrowed data). An allocation that can reach the output, or that is written into borrowed data, goes to that
+  destination. Everything else goes to the vajram's own scope. When the compiler cannot tell where a value goes, it uses
+  the outer destination.
+* **Deduped calls.** When the runtime dedups a call for several callers, the output is allocated in the scope at which
+  dedup is keyed (for example the request), not in the first caller's scope, so that it outlives every caller.
+* **Containers.** A collection element, a model field, and a facet are *containers*: each can hold data. Whether a
+  container owns the data it holds or refers to data owned elsewhere is decided by the compiler, not written by the
+  developer.
+* The compiler frees temporaries that do not outlive a loop iteration (for example by placing them on the stack or in
+  scratch memory reset every iteration).
+
+#### Freeing
+
+* **A scope sets the latest point at which data is freed, not the point at which it must be.** The compiler may free
+  data earlier, for example by placing it on the stack of a logic block or freeing it after its last use, whenever no
+  remaining code can observe it.
+* **Holders.** Data held by a container is kept alive by its *holders*. A holder is a stored reference to the data: a
+  collection element, a model field, or a facet. A borrow passed to a call is not a holder. A reference that is still
+  used after the container it came from is changed becomes a holder for as long as it is used.
+* **Youngest common scope (YCS).** Data with more than one holder belongs to the youngest scope that encloses the scopes
+  of all its holders. A new holder in an older scope moves the YCS outward. Everything the data refers to moves with
+  it, so that the data never refers to anything owned by a younger scope.
+* **When data is freed.** Data is freed once no holder can reach it from the scope that owns it. Data held only by other
+  data that is itself unreachable is freed as well, including data that only refers to itself through a cycle. For
+  example, if two nodes refer to each other and both are removed from every collection that holds them, both are
+  freed.
+* Freeing happens no later than the completion of the vajram call that made the data unreachable, and in any case
+  before its YCS ends. Freeing is deterministic: it happens at points defined by the program, never at arbitrary times.
+* Removing data from a container frees it only if no other holder can still reach it.
+
+Freeing memory before a long-lived scope ends, for structures whose contents keep changing, is an open
+question.[^freeing]
+
+[^freeing]: An implementation can meet these rules by counting holders and running a cycle check when a count drops
+above zero. Data whose types cannot form cycles is freed as soon as its count reaches zero. For types that can form
+cycles, the runtime uses trial deletion (Bacon and Rajan, 2001), limited to those types and to one YCS, when the vajram
+that removed the data completes.
+
+#### Borrows
+
+A borrow gives a callee temporary access to data that its caller owns. A borrow is a way of passing an input, not a
+type, and not necessarily a pointer: the compiler may pass a small value by copy, a large one by pointer, and serialize
+it for a remote or `~~` callee.
+
+An input's declaration says how the callee receives it:
+
+| Input  | Meaning                                |
+|--------|----------------------------------------|
+| `T x`  | Immutable borrow. This is the default. |
+| `*T x` | Mutable borrow.                        |
+
+The one exception is an input of a [must-consume](#must-consume-models) type, which may take the value over instead
+of borrowing it.
+
+* **A borrow lasts the call.** Every dependency call completes before the vajram that made it, so a borrow is valid for
+  the callee's whole run, across every await in it. Data that refers to borrowed data follows the
+  [scope](#scopes) rule: it may only refer outward.
+* **The call site does not say how an input is passed.** The caller writes `t`, and the compiler decides how to pass
+  it. The one exception is a mutable borrow, which is marked at the call site so that a reader can see that the
+  caller's data may change (marker syntax undecided).
+* Two dependency calls are **concurrent** when neither depends on the other, directly or transitively, in the facet
+  graph.
+* Concurrent calls may each receive an immutable borrow of the same place.
+* A call that receives a mutable borrow of a place cannot be concurrent with another call that receives any borrow of
+  that place, or of a part or parent of it. The developer must order such calls with an explicit dependency between
+  them. Otherwise it is a compile error.
+* A borrow of a field or element counts as a borrow of its whole parent.
+
+#### Moves
+
+Data moves outward, into a vajram's output and into containers. The compiler decides when data moves; the developer
+never writes a move. (Values of [must-consume](#must-consume-models) types follow additional rules.)
+
+* A resolver or the `out` block may move a facet only if the move is provably its last use. "Last" is decided by the
+  facet graph, not by source order: if any other reader of the facet is concurrent with the move, or ordered after it,
+  it is a compile error.
+* The compiler tracks whether each facet is moved, not moved, or maybe moved (for example when a resolver moves it on
+  only one branch, or its dependency is skipped). Reading a facet that is maybe moved is a compile error.
+* A fanout (`...dep(x =... list)`) may move the list's elements into the fanned calls if the list is not read
+  afterwards.
+* The runtime reads facets too: decorators, dedup keys, logging, and `~~` persistence. They see inputs before the logic
+  runs and outputs after it, and never see a moved facet.
+
+#### Start
+
+* A model may declare a `start` vajram (syntax undecided). It establishes what every value of the model guarantees: it
+  validates, computes derived fields, and, for a `` `ref `` model, acquires the resource (connects a socket, begins a
+  transaction). Only the runtime calls `start`; user code never calls it directly.
+* **`start` runs when a value is constructed** (`new`), in the block that constructs it. No value exists before its
+  `start` succeeds, so no code, including the model's own operations, ever sees a value that has not been started.
+  This follows C++'s "resource acquisition is initialization".
+* **Purity.** A value model's `start` must be pure: deterministic, with no global mutations. The runtime may therefore
+  run it again (for example to re-validate) or skip it (for example on `copy`). A `` `ref `` model's `start` may have
+  effects, and runs exactly once per value.
+* `start` may be soon (`~`) and may use injection. Constructing a value whose model has a soon `start` is a dependency
+  call, so it can only happen in a facet declaration, not inside a resolver or `out` logic.
+* **When `start` fails.** `start` follows the normal [errability](#errability) rules: a soon `start` is always errable,
+  and a `now` `start` is errable only when declared with `?`. If it fails, no value exists, no `end` runs for it, and
+  the constructing code handles or propagates the error as it would a dependency's error.
+* **Nested models.** A model's fields are constructed, and so started, before the model itself, in declaration order.
+  If the model's own `start` fails, its fields that have already started are ended, in reverse order.
+* **Freezing** turns `*T` into `T`, recursively. It moves the value rather than copying it. (This replaces
+  `value#make`; syntax undecided.) Getting `*T` from `T` needs an explicit `copy`.
+* **Deserialization** also constructs values, so a deserialized value has been started too.
+* Different ways of constructing a model are written as
+  [makers](KEKA_DESIGN_PATTERNS.md#makers).
+
+#### End of life
+
+* A `` `ref `` model may declare an `end` vajram (syntax undecided). Value models cannot. `end` releases what the value
+  holds: it closes a socket, rolls back a transaction, or returns a connection to its pool.
+* **Only the runtime calls `start` and `end`.** Calling either from user code is a compile error. `end` receives its
+  value as a mutable borrow. After `end` returns, the runtime ends the value's fields, in reverse declaration order.
+* **When `end` runs.** `end` runs when the value is freed: when no holder can reach it any more (see
+  [Freeing](#freeing)). So no code can use a value after its end. For example, removing a socket from a pool does not
+  end it while a request still refers to it; it ends when the last holder lets go.
+* A variable or facet holds its value until its block ends, even after its last use, so a value with an `end` is never
+  [freed early](#freeing). For example, a lock guard that is never used after it is taken still holds the lock until
+  its block ends. To end a value early, create it in a smaller block or a child vajram.
+* For a [must-consume](#must-consume-models) model, `end` runs only on failure paths. On normal paths the value is
+  ended by one of its consuming operations, after which `end` does not run.
+* **Order.** Values end in reverse declaration order. A facet can only refer to facets declared before it, so a value
+  always ends before the values it was built from (a transaction before its connection).
+* **Failure of `end`.** `end` follows the normal [errability](#errability) rules. If an `end` fails, the block fails,
+  its error propagates to the caller, and the block's output is lost. The block's remaining values still end. The
+  first error is the block's error; errors from later ends are attached to it as secondary errors and do not replace
+  it.
+* Enclosing code can handle a block's failure, including a failed `end`, without creating a named vajram. See
+  [Blocks](#blocks).
+
+#### Must-consume models
+
+A `` `ref `` model may declare that its values must be consumed, and list its **consuming operations** (syntax
+undecided). A transaction lists `commit` and `rollback`. These are linear types: the compiler checks that every value
+is consumed exactly once. Only must-consume models have consuming operations, and only they have owners in the sense
+below. Every other value's memory is managed by [scopes](#scopes), and nobody declares ownership of it.
+
+**Consuming operations**
+
+* A consuming operation ends the value, so the value's `end` does not run afterwards. Using a value after it has been
+  consumed is a compile error.
+* A consuming operation that fails still consumes the value. The model decides what state the underlying resource is
+  left in.
+* Only the value's owner can consume it. A callee that borrows the value, even mutably, cannot.
+
+**Owners**
+
+Every must-consume value has exactly one owner at a time. Which declaration owns it follows from the declaration's
+position; the only marker is `` `own `` (name undecided):
+
+| Position                                                    | Owner or borrow?                                                    |
+|-------------------------------------------------------------|---------------------------------------------------------------------|
+| A local or facet bound to a new value (`new`, a call's output) | Owner                                                            |
+| A local bound to another variable (`Transaction t2 = tx`)   | Borrow. `` `own Transaction t2 = tx `` moves ownership instead.     |
+| An output                                                   | Always transfers ownership to the caller                           |
+| A model field, or a container element                       | Always owner                                                        |
+| An input                                                    | Borrow (`*Transaction tx`). `` `own Transaction tx `` takes it over. |
+
+* Ownership moves by returning the value, by passing it to an `` `own `` input, by storing it in a field or container,
+  or by binding it with `` `own ``. Using the previous owner afterwards is a compile error.
+* **A must-consume value is stored only by its owner.** No field, container or facet can hold a reference to one that
+  it does not own, and borrows of it last only for a call. So no reference to it can outlive its consumption.
 
 ```keka
-model Money(int64 amountMinor; string currency = "USD";)
+vajram begin() out *Transaction { ... }                          // transfers ownership to the caller
+vajram debit(*Transaction tx, ...) out void { ... }              // borrows: works inside the transaction
+vajram finish(`own Transaction tx, bool ok) out void { ... }     // takes it over: must commit or roll back
 
-model Account(
-  `idField string id;
-  string owner;
-  Money balance;
-  string? nickname;
-  int32 tier = 1;
-  List<Money> history;
-)
-
-vajram openAccount(string id) out `now string {
-  Account account = new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 150); history = []);
-  { account.owner }
+vajram transfer(...) out void {
+  *Transaction tx = db.begin();                                 // owner
+  void _ = debit(tx = *tx, ...);
+  out { tx.commit(); }                                          // without this, a compile error
 }
 ```
 
-* A model with `` `idField `` fields is an **entity**: its equality and hash use only those fields. Any other model is a **value**, compared field by field. Id fields must be hashable (no floats, sets or maps) and not errable.
-* Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A `T?` field is errable like everywhere else: it holds a value, an error, or `nil` (absent). A field may have a constant default.
-* A model cannot contain itself through plain or errable fields; a `List`, `Set` or `Map` breaks the cycle. Entity-typed fields embed a copy of the entity.
-* `new Model(field = value; ...)` creates an instance. An omitted field takes its default, an omitted `T?` field is `nil`, and any other omitted field is a compile error. `new Model()` works when every field has a default.
+**Paths**
+
+* **Normal paths.** On every path that completes normally, each must-consume value that the block owns must have been
+  consumed by one of its consuming operations, or moved, before the block exits. Otherwise it is a compile error.
+* **Failure paths.** On a failure path, a value that has not been consumed is ended automatically: its `end` runs. For
+  a transaction, that is a rollback. So for a must-consume model, `end` runs only on failure paths.
+
+| Path                                                              | Kind    |
+|-------------------------------------------------------------------|---------|
+| The block completes normally                                      | Normal  |
+| An error is handled (`T?`) and the code continues                 | Normal  |
+| `throw`                                                           | Failure |
+| A dependency declared as plain `T` fails, and the failure propagates | Failure |
+| The block is cancelled (a losing hedged attempt, a passed deadline) | Failure |
+
+* **Branches.** Every branch must leave each such value in the same state: consumed in all of them, or in none. A
+  value consumed on only some branches is a compile error where the branches join.
+* **Facets.** A must-consume facet is consumed by exactly one consumer, which must provably be its last use (see
+  [Moves](#moves)).
+* **Moving transfers the obligation.** A callee that receives the value through an `` `own `` input must consume it on
+  its own normal paths. So must a caller that receives it as an output.
+* **Containers.** A container that holds must-consume values is itself must-consume. It is consumed by *draining* it:
+  a consuming iteration that hands each element over to be consumed (syntax undecided). Removing an element returns
+  it, and the remover must consume it. Operations that would let go of elements silently (`clear`, a `put` that
+  overwrites, ignoring the value returned by a removal) are compile errors on such a container. If a block fails while
+  it owns the container, every remaining element's `end` runs.
+* **Generic code.** A type parameter accepts only types that are not must-consume, unless it declares that it accepts
+  them (syntax undecided). For a type parameter that does, the compiler checks that the generic code never lets go of a
+  value of that type without consuming or moving it. For example, `Map.put` must then return the value it replaces.
+  Without this, `orDefault(maybeTx, newTx)` could silently drop `newTx`.
+
+**Implementations**
+
+* Must-consume is declared on the model, and every implementation inherits it, so code written against the model is
+  always checked.
+* An implementation may opt out (syntax undecided), for example an in-memory fake used in tests. A value whose static
+  type is that implementation (`Transaction#InMemory`) carries no obligation.
+* Using such a value as the model type (passing it to an input of type `Transaction`, returning it as one, or storing
+  it where one is expected) moves it, and the obligation starts there. Borrowing it as the model type moves nothing.
+* An implementation cannot opt in when its model is not must-consume: code written against the model could then let
+  its values go without consuming them.
+
+#### Idempotency
+
+A **local mutation** changes data owned by the vajram's own scope. A **global mutation** changes data owned outside it,
+or has an effect outside the program. A vajram is **not idempotent** if it makes a global mutation, directly or through
+its dependencies:
+
+* It takes a mutable borrow (`*T x`): it changes its caller's data.
+* It declares an external effect, for example an HTTP POST, a database write, or publishing a message (syntax
+  undecided).
+* It consumes a must-consume value it received through an `` `own `` input, for example commits a transaction. That
+  cannot be given back to its caller.
+* It depends on a vajram that makes a global mutation, unless that mutation is local to this vajram. For example, a
+  dependency that appends to a list this vajram owns makes a local mutation here: a retry of this vajram creates the
+  list again from scratch.
+
+Refinements:
+
+* A vajram may declare an external effect idempotent, for example an upsert by id, a PUT, or a DELETE. Its callers stay
+  idempotent.
+* Logging, metrics and tracing are never effects.
+* Retry safety and hedge safety are separate properties. A vajram whose global effects all happen inside a transaction
+  it owns can be safe to retry, since a failed attempt rolls back, but not safe to hedge, since two attempts can both
+  succeed and both commit. A commit whose outcome is unknown (for example when the connection drops during the
+  commit) can make a retry repeat the effect. [Effect keys](#effect-keys) are the candidate answer to that.
+* Applying retries or fallbacks to a vajram that is not retry safe, or hedging to a vajram that is not hedge safe, is a
+  compile error.
+* A vajram that is not idempotent is never deduped or cached: two identical calls to it both run.
+
+All conditions except external effects are inferred. External effects are declared.
+
+Writes are not rolled back. If a callee fails after writing through a mutable borrow, the writes stay in the caller's
+data. A caller that handles the error (`T?`) must assume the data is partially written. A caller that propagates the
+error fails too, so nothing reads the partial data.
+
+#### Identity
+
+* A value model has no identity. Two values are compared by their contents, and whether a value is stored behind a
+  pointer is not observable.
+* A model that has identity (for example a socket or a file) declares so on the model itself (see `` `ref `` models in
+  [Models](#models)). Identity is not written at use sites.
+
+#### Open questions
+
+* Syntax for: the call-site marker of a mutable borrow, the `` `own `` annotation's name, must-consume declarations and
+  their consuming operations, opting an implementation out of must-consume, draining a container, type parameters
+  that accept must-consume types, declaring external effects, `start` and `end`, freezing, and blocks.
+* How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
+  `start` again when a `*T` is frozen, or by allowing mutation only through the model's own operations).
+* Whether a scope that owns values with `end` methods may suspend across `~~`, and how a value with an `end` shared by a
+  whole vector of elements ends when some elements fail.
+* How the compiler determines retry safety and hedge safety.
+* Freeing memory before a long-lived scope ends, for structures whose contents churn (caches, registries, sessions).
+* Whether [Write-only references](#write-only-references) are reworked as a parameter mode under this model.
+
+
+### Models
+
+Every data shape in keka lang are specified as a model which is declared using the `model` keyword, a parenthesized list
+of fields separated
+by `;` (a trailing `;` is allowed):
+
+```keka
+model Money(int64 amountMinor; string currency = "USD";)
+```
+
+* `model`s are specifications, not implementations. This means the fields declared by a model only specify that those
+  fields can be accessed via vajrams on the model instances. The implementation of how the model instance is
+  constructed, managed, and physically represented in memory, is left to implementers of the model.
+* A model can define a default implementation for itself by following definition with a `default` keyword followed by
+  the implementation body which can contain private fields, custom makers, and other custom logic and additional vajrams
+  as needed.
+* Keka lang relies heavily on metaprogramming to generate implementations of models. A model may be annotated with the
+  annotation `` `modelProtocols `` to specify the set of protocols which should generate implementations for the model.
+  For example: Json, Protobuf, Dataframe
+  ([Spark](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.html)) etc.
+  Code generators corresponding to each of these protocols would then generate custom implementations which are
+  optimized for their specific use cases.
+* Users of a model can choose to use the model type as is when accessing the model fields. 
+* When a user wants to create a model instance, they will have to first select the implementation type that they want to instantiate. The default implementation (if there is one defined by the model)  can be referred by using `Type#default`. If the model has defined custom model protocols, they can refer to those generated implementations using `Type#Json` etc. which are concrete implementations of the model.
+* **Mutability.** All models are recursively immutable by default: all fields of the model, all fields of those fields,
+  and so on, are immutable. Mutability is chosen where a value is declared, not on the model. `*T t` declares a mutable
+  value, and every field of it is mutable, recursively. There is no per-field opt-in. See
+  [Memory model](#memory-model).
+* **No implicit copies.** Assigning or passing a value never copies it. A copy is made only by explicitly calling a
+  `copy` vajram.
+* **Construction and freezing.** Constructing a value runs its model's [`start`](#start). Freezing turns a mutable
+  value into an immutable one. Different ways of
+  building a model are written as [makers](KEKA_DESIGN_PATTERNS.md#makers).
+* **Every model declares whether it is a value model or a `` `ref `` model** (the syntax for declaring a value model is
+  undecided). There is no default: a model that declares neither is a compile error. Every implementation of a model
+  (`Type#default`, `Type#Json`, ...) has the same semantics as the model. A parent model whose implementations may
+  differ is a [candidate feature](#parent-models-with-either-semantics).
+* A `` `ref `` model has identity, not just data. A `` `ref `` value cannot be
+  copied, is equal only to itself, is never deduped or cached, and cannot cross a process boundary. This is for models
+  that represent resources such as files, sockets, connections, or database snapshots.
+* Identity and mutability are independent. A `` `ref `` value may be held as `T` or as `*T`, like any other value. An
+  operation that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
+  needs `*Socket s`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
+  concurrent calls can share.
+
+
+* A model with `` `idField `` fields is an **entity**: its equality and hash use only those fields. Any other model is a
+  **value**, compared field by field. Id fields must be hashable (no floats, sets or maps) and not errable.
+* Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A `T?` field is errable like
+  everywhere else: it holds a value, an error, or `nil` (absent). A field may have a constant default.
+* A model cannot contain itself through plain or errable fields; a `List`, `Set` or `Map` breaks the cycle. Entity-typed
+  fields embed a copy of the entity.
+* `new Model(field = value; ...)` creates an instance. An omitted field takes its default, an omitted `T?` field is
+  `nil`, and any other omitted field is a compile error. `new Model()` works when every field has a default.
 * Model names are unique across the compilation and cannot match a vajram name.
 * `import model Name from package;` is accepted; models are visible everywhere by name.
 * Enums are not models yet; they will be added as tagged unions.
@@ -124,7 +470,8 @@ vajram openAccount(string id) out `now string {
 ### The dependency Facet
 
 A vajram dependency declares that a vajram depends on another vajram's output and assigns that output to a
-`dependency facet` - a variable which can be used elsewhere in the vajram. Each dependency facet is a typed, named variable whose value
+`dependency facet` - a variable which can be used elsewhere in the vajram. Each dependency facet is a typed, named
+variable whose value
 is bound to a vajram invocation. The invoked vajram is called a dependency of the current vajram.
 A vajram dependency is declared like this:
 `
@@ -146,8 +493,14 @@ from inside the block.
 ### Vajram output
 
 The output block in enclosed in a set of `{}` with the prefixed with the keyword
-`out` and can have arbitrary logic which computes the output of the vajram. It can refer to any facet of the vajram including its inputs, injections and dependencies. The output block is the only code in a vajram which is allowed to exit the current execution thread - only in a non-blocking way (remember - no code in vajram lang can ever block). This act of exiting the current thread and returning a placeholder value is called "delegation" (This is analogous to the "CompletableFuture" in Java, and "Promise" in javascript). If the delegated computation is designed to finish within the current application lifetime, it is called a "soon" output depicted by a single
-`~` - this is called "sync delegation". If the delegated computation is designed to finish at a much later time and the computation could resume from them in a different applcation, it is called a "later" output depicated by two
+`out` and can have arbitrary logic which computes the output of the vajram. It can refer to any facet of the vajram
+including its inputs, injections and dependencies. The output block is the only code in a vajram which is allowed to
+exit the current execution thread - only in a non-blocking way (remember - no code in vajram lang can ever block). This
+act of exiting the current thread and returning a placeholder value is called "delegation" (This is analogous to the
+"CompletableFuture" in Java, and "Promise" in javascript). If the delegated computation is designed to finish within the
+current application lifetime, it is called a "soon" output depicted by a single
+`~` - this is called "sync delegation". If the delegated computation is designed to finish at a much later time and the
+computation could resume from them in a different applcation, it is called a "later" output depicated by two
 `~~` - this is called "async delegation". The output logic cannot invoke another vajram from inside the code block.
 
 ### Output Logic Delegation mode
@@ -159,7 +512,8 @@ The [output logic](#vajram-output) of a vajram can have exactly one of three del
 
 ### Vajram output completion
 
-A vajram's `out` type says when its output is available. At most one of the following may be given; giving more than one is a compile error:
+A vajram's `out` type says when its output is available. At most one of the following may be given; giving more than one
+is a compile error:
 
 `out `now T` - the output is available now (the `now` annotation),
 `out T~` - the output is available soon,
@@ -167,43 +521,82 @@ A vajram's `out` type says when its output is available. At most one of the foll
 
 With none of them, `out T` defaults to soon, i.e. it means `out T~`.
 
-A vajram cannot complete earlier than what it depends on: a `now` vajram cannot depend on a `~`/`~~` vajram, and a `~` vajram cannot depend on a `~~` vajram. A mismatch is a compile error.
+A vajram cannot complete earlier than what it depends on: a `now` vajram cannot depend on a `~`/`~~` vajram, and a `~`
+vajram cannot depend on a `~~` vajram. A mismatch is a compile error.
+
+### Blocks
+
+Every block of code is an anonymous vajram that can compute a value (syntax undecided).
+
+* A block is a [scope](#scopes). Data it creates belongs to it, and values with [`end` methods](#end-of-life) end when
+  the block ends.
+* Enclosing code handles a block's failure the same way it handles a dependency's. If it declares the block's value
+  errable (`T?`), it receives the error as a value instead of failing. This includes the failure of an `end` method of
+  a value the block owns. So a side effect whose failure may be ignored does not need a separate named vajram.
 
 ### Errability
 
-A vajram is *errable* if it declares its output as `` out `now T? `` **or** its completion is `~`/`~~` (soon or later, including the default `out T`). Work delegated outside the current thread can never be guaranteed to return a value, so every soon/later vajram is inherently errable. Because of this, writing `?` on a soon/later output (`out T?`, which defaults to soon) is a compile error as redundant: `?` is only meaningful together with `now`. Errability is never inferred from anything else.
+A vajram is *errable* if it declares its output as `` out `now T? `` **or** its completion is `~`/`~~` (soon or later,
+including the default `out T`). Work delegated outside the current thread can never be guaranteed to return a value, so
+every soon/later vajram is inherently errable. Because of this, writing `?` on a soon/later output (`out T?`, which
+defaults to soon) is a compile error as redundant: `?` is only meaningful together with `now`. Errability is never
+inferred from anything else.
 
 * A `now` vajram without `?` is non-errable. It cannot fail: a `throw` in it is a compile error.
-* A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
-* The built-in `callHttp` and `readFileAsString` are soon, hence errable. Their failures (network errors, missing files) are per-input errors, not crashes.
+* A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its
+  output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
+* The built-in `callHttp` and `readFileAsString` are soon, hence errable. Their failures (network errors, missing files)
+  are per-input errors, not crashes.
 
-A facet declared `T?` is *handled*: the author sees the result with the errable accessors (`facet?valuePresent()`, `?errorPresent()`, `?default(...)`, etc.). A facet declared as plain `T` is *propagating*: see below.
+A facet declared `T?` is *handled*: the author sees the result with the errable accessors (`facet?valuePresent()`,
+`?errorPresent()`, `?default(...)`, etc.). A facet declared as plain `T` is *propagating*: see below.
 
 ### Vectorized calls and failure isolation
 
-A vajram is always invoked with a vector (batch) of inputs - one logical call per element. This includes the elements produced by a fanout (`...dep(x =... list)`). **A failure is always limited to the element(s) of the vector that caused it**; other elements are never affected.
+A vajram is always invoked with a vector (batch) of inputs - one logical call per element. This includes the elements
+produced by a fanout (`...dep(x =... list)`). **A failure is always limited to the element(s) of the vector that caused
+it**; other elements are never affected.
 
-* An errable vajram yields one result-or-error per input element. `throw` in an errable vajram fails only the element being processed.
-* **Auto-propagation.** If a dependency facet declared as plain `T` fails for element i, then every facet computed from it, and the vajram's own output, also fail for element i with that same error. So the error travels up the call chain only for the elements that originated it. The failed element is not passed to further dependencies: only the surviving elements are batched into their calls.
+* An errable vajram yields one result-or-error per input element. `throw` in an errable vajram fails only the element
+  being processed.
+* **Auto-propagation.** If a dependency facet declared as plain `T` fails for element i, then every facet computed from
+  it, and the vajram's own output, also fail for element i with that same error. So the error travels up the call chain
+  only for the elements that originated it. The failed element is not passed to further dependencies: only the surviving
+  elements are batched into their calls.
 * **Handled facets.** A facet declared `T?` receives the error as a value instead of propagating it.
 * **Fanout facets.** For a fanout dependency the facet holds one value per fanned element:
-  * `T?...` keeps one result-or-error per element, in the original positions, and never fails the element as a whole.
-  * Plain `T...` over an errable callee collapses the per-fanned-element results for each input: failed fanned elements are dropped (the list gets shorter, positions shift, the dropped errors are lost), and the input fails, with the first error, only if *all* its fanned elements failed. A group with no fanned elements is not a failure. This "all must fail" policy is the default; a future annotation will allow selecting "any fanned element fails" instead.
+    * `T?...` keeps one result-or-error per element, in the original positions, and never fails the element as a whole.
+    * Plain `T...` over an errable callee collapses the per-fanned-element results for each input: failed fanned
+      elements are dropped (the list gets shorter, positions shift, the dropped errors are lost), and the input fails,
+      with the first error, only if *all* its fanned elements failed. A group with no fanned elements is not a failure.
+      This "all must fail" policy is the default; a future annotation will allow selecting "any fanned element fails"
+      instead.
 * Failures that the compiler cannot prevent (IO, etc.) are likewise confined to the element.
-* When an outermost (entry-point) vajram call fails, the error is reported to the caller of the program (for the CLI: the error is printed and the exit code is non-zero).
+* When an outermost (entry-point) vajram call fails, the error is reported to the caller of the program (for the CLI:
+  the error is printed and the exit code is non-zero).
 
 ### Generated types (`#`) and batched inputs
 
-`#name` refers to a type that the compiler generates for a vajram. Inside a vajram, `#name` is shorthand for `thisVajram#name`; other vajrams' types are written `vajram#name` (only `#req` is available that way, see below). Only two names are defined; any other `#name` is a compile error.
+`#name` refers to a type that the compiler generates for a vajram. Inside a vajram, `#name` is shorthand for
+`thisVajram#name`; other vajrams' types are written `vajram#name` (only `#req` is available that way, see below). Only
+two names are defined; any other `#name` is a compile error.
 
-* `#batch` - the key of a batch of calls to a vajram whose inputs are marked batched. A batch is an implementation detail of its vajram: only code inside that vajram may name it (`#batch`, or `thisVajram#batch`); `other#batch` is a compile error, whatever `other` permits. It is also a compile error to use `#batch` in a vajram without a `` `batched `` input.
-* `#req` - the request type of a vajram: its inputs as one value. `getFriends#req` has a field per input of `getFriends`. For a fanout it holds the one fanned element, not the whole list. It is available only for vajrams defined in source (not the built-in system vajrams), and `vajram#req` is rejected if `vajram` doesn't permit the current vajram as a caller.
+* `#batch` - the key of a batch of calls to a vajram whose inputs are marked batched. A batch is an implementation
+  detail of its vajram: only code inside that vajram may name it (`#batch`, or `thisVajram#batch`); `other#batch` is a
+  compile error, whatever `other` permits. It is also a compile error to use `#batch` in a vajram without a
+  `` `batched `` input.
+* `#req` - the request type of a vajram: its inputs as one value. `getFriends#req` has a field per input of
+  `getFriends`. For a fanout it holds the one fanned element, not the whole list. It is available only for vajrams
+  defined in source (not the built-in system vajrams), and `vajram#req` is rejected if `vajram` doesn't permit the
+  current vajram as a caller.
 
-An input is marked as batched with the `` `batched `` annotation (``(`batched string productId)``), not with a `#` prefix.
+An input is marked as batched with the `` `batched `` annotation (``(`batched string productId)``), not with a `#`
+prefix.
 
 ### Pairing responses with their requests
 
-A dependency normally yields only responses. To keep a response next to the request that produced it, declare the facet as `Call<Req, Resp>` (a single call) or `Call<Req, Resp>...` (a fanout, one pair per fanned element):
+A dependency normally yields only responses. To keep a response next to the request that produced it, declare the facet
+as `Call<Req, Resp>` (a single call) or `Call<Req, Resp>...` (a fanout, one pair per fanned element):
 
 ```
 Call<_, string> one = readFile(path = p);                    // .req and .resp
@@ -211,27 +604,57 @@ string... paths = [a, b, c];
 Call<_, string>... calls = ...readFile(path =... paths);     // each element has .req and .resp
 ```
 
-* `Req` is `_` (inferred) or `callee#req`. `_` is an `ID`, and means "infer" only here: it is a compile error anywhere else a type is written.
-* `Call<...>` is valid only on a dependency of a vajram defined in source. `Call<...>...` goes with a fanout, plain `Call<...>` with a single call.
+* `Req` is `_` (inferred) or `callee#req`. `_` is an `ID`, and means "infer" only here: it is a compile error anywhere
+  else a type is written.
+* `Call<...>` is valid only on a dependency of a vajram defined in source. `Call<...>...` goes with a fanout, plain
+  `Call<...>` with a single call.
 * For a single `Call<_, T>`, a failed response fails the input; `Call<_, T?>` keeps the error in `.resp`.
-* For a fanout, `Call<_, T>...` drops failed elements (the input fails with the first error only if all failed); the surviving elements still carry their request. `Call<_, T?>...` keeps failed elements, with `.resp` holding the error.
+* For a fanout, `Call<_, T>...` drops failed elements (the input fails with the first error only if all failed); the
+  surviving elements still carry their request. `Call<_, T?>...` keeps failed elements, with `.resp` holding the error.
 * Requests are not unique: the same request may appear in several elements.
 
 ### Vajram Call Graph Delegation Mode
 
 The vajram itself can have one of three delegation modes. This is declared by the vajram in this way:
-`` `callGraphDelegationMode("NONE") `` which means this vajram and all of its immediate and transitive dependencies have [output logic delegation mode](#output-logic-delegation-mode) "NONE".
-`` `callGraphDelegationMode("SYNC") `` which means this vajram and all of its immediate and transitive dependencies either have [output logic delegation mode](#output-logic-delegation-mode) as "NONE" or "SYNC".
-`` `callGraphDelegationMode("ASYNC") `` which means this vajram and all of its immediate and transitive dependencies either have [output logic delegation mode](#output-logic-delegation-mode) as "NONE", "SYNC" or "ASYNC".
+`` `callGraphDelegationMode("NONE") `` which means this vajram and all of its immediate and transitive dependencies
+have [output logic delegation mode](#output-logic-delegation-mode) "NONE".
+`` `callGraphDelegationMode("SYNC") `` which means this vajram and all of its immediate and transitive dependencies
+either have [output logic delegation mode](#output-logic-delegation-mode) as "NONE" or "SYNC".
+`` `callGraphDelegationMode("ASYNC") `` which means this vajram and all of its immediate and transitive dependencies
+either have [output logic delegation mode](#output-logic-delegation-mode) as "NONE", "SYNC" or "ASYNC".
 
-This implies that a vajram with callGraphDelegationMode "NONE" cannot directly or transitively depend on a vajram with callGraphDelegationMode "SYNC" or "ASYNC". Similarly and vajram with callGraphDelegationMode "SYNC" cannot directly or transitively depend on a vajram with callGraphDelegationMode "ASYNC".
+This implies that a vajram with callGraphDelegationMode "NONE" cannot directly or transitively depend on a vajram with
+callGraphDelegationMode "SYNC" or "ASYNC". Similarly and vajram with callGraphDelegationMode "SYNC" cannot directly or
+transitively depend on a vajram with callGraphDelegationMode "ASYNC".
 
-If the vajram does not specify this annotation, then the value is auto-computed from the vajram's definition and its dependency graph.
+If the vajram does not specify this annotation, then the value is auto-computed from the vajram's definition and its
+dependency graph.
+
+### Call path
+
+A **call path** is a first-class construct. Within a request, the call path of an invocation is the sequence of
+dependency edges that leads to it from the first invoked vajram. For example, `V1 -f1-> V2 -f2-> V` reaches `V`
+through facet `f1` of `V1` and then facet `f2` of `V2`.
+
+* A call path is structural: it comes from the call graph, not from timing. The same logical call has the same call
+  path on every attempt: retries, hedged attempts, and runs resumed after a crash or a `~~` suspension.
+* The same vajram reached through different edges has different call paths. `V3 -f3-> V2 -f2-> V` and
+  `V3 -f3-> V2 -f4-> V` are two call paths to `V`.
+* The runtime and the compiler build on call paths for, among others:
+    * per-path execution control: retry, timeout and circuit-breaker metadata on specific edges of the call graph
+    * automatic batching
+    * caching
+    * avoiding deadlocks
+    * the `CALL_PATH` [provider scope](#provider-scopes)
+    * [effect keys](#effect-keys) (candidate)
+* Open question: how calls that share a call path are told apart, for example the elements of a fanout.
 
 ### Injection
 
 Injection is a first class construct in keka. A vajram can declare the values that it needs in the
-`inject ()` clause just after the [out clause](#vajram-output). But who computes the values of these injections? The answer is other vajrams. These vajrams which compute injectable values are called "providers". A vajram can provide a value in one of two ways:
+`inject ()` clause just after the [out clause](#vajram-output). But who computes the values of these injections? The
+answer is other vajrams. These vajrams which compute injectable values are called "providers". A vajram can provide a
+value in one of two ways:
 
 1. By annotating itself with the `` `provider `` annotation.
 2. By declaring an `inject {} ` clause in the a dependency declaration.
@@ -253,18 +676,23 @@ Example:
 A provider vajram MUST satisfy these conditions
 
 * The vajram must have the `` `provider `` annotation.
-* The [vajram graph delegation mode](#vajram-call-graph-delegation-mode) of the vajram must explicitly be set to none "NONE" (Ex:
-  `` `graphDelegationMode(NONE) vajram getValue()  ``). This means the vajram can only depend on other vajrams which also have NONE as their graph delegation mode.
+* The [vajram graph delegation mode](#vajram-call-graph-delegation-mode) of the vajram must explicitly be set to none
+  "NONE" (Ex:
+  `` `graphDelegationMode(NONE) vajram getValue()  ``). This means the vajram can only depend on other vajrams which
+  also have NONE as their graph delegation mode.
 * The vajram must accept no inputs.
 * The vajram can have zero or more injections of its own.
 * The response type of the vajram can be annotated. Annotations which themselves are meta-annotated with
-  `` `injectionSelector `` can be used by vajrams which need these values - they can annotate their injection declarations with the same set of annotation(s) to get that specific value.
-* Two provider vajrams in the module path of the application cannot provide the same type with the same set of injection selectors.
+  `` `injectionSelector `` can be used by vajrams which need these values - they can annotate their injection
+  declarations with the same set of annotation(s) to get that specific value.
+* Two provider vajrams in the module path of the application cannot provide the same type with the same set of injection
+  selectors.
 * The provider dependency graph cannot have loops.
 
 #### Provider resolvers
 
-Another way a value can be provided for injection is inside a vajram. A vajram can chose to provide values to its immediate and transitive dependencies at the point of dependency declaration. For example:
+Another way a value can be provided for injection is inside a vajram. A vajram can chose to provide values to its
+immediate and transitive dependencies at the point of dependency declaration. For example:
 
 ```vajram
 vajram computeValue(int seed) out `now Result {
@@ -292,16 +720,21 @@ provider annotation. Example: `` `provider(forScope=<SCOPE>) ``. The common scop
 
 * `PROCESS` - The values is unique for the lifetime of the process
 * `REQUEST`
-  The value is unique per execution of one call graph emanating from one or more vajrams. Examples include a HTTP Request. A
+  The value is unique per execution of one call graph emanating from one or more vajrams. Examples include a HTTP
+  Request. A
   `` `fork `` dependency spawning a new vajram graph, etc.
 * `VAJRAM`
-  The value is unique for each vajram within a REQUEST irrespective of how many times the vajram is invoked in that request.
+  The value is unique for each vajram within a REQUEST irrespective of how many times the vajram is invoked in that
+  request.
 * `EPOCH`
-  This value is unique for each group of concurrent CALL_PATHs (i.e. non of the CALL_PATHs have a serial dependency on any other in the group) to a vajram within a request. (More details coming soon...)
+  This value is unique for each group of concurrent CALL_PATHs (i.e. non of the CALL_PATHs have a serial dependency on
+  any other in the group) to a vajram within a request. (More details coming soon...)
 * `CALL_PATH`
-  within a request, the value is unique for each unique call path from a first invoked vajram to the vajram needing injections. So if the call paths to a vajram are
+  (see [Call path](#call-path)) within a request, the value is unique for each unique call path from a first invoked vajram to the vajram needing
+  injections. So if the call paths to a vajram are
   `V1 -f1-> V2 -f2-> V`, `V3 -f3-> V2 -f2-> V` and
-  `V3 -f3-> V2 -f4-> V`, then three unique instances are created - one for each CALL_PATH irrespective of how many times its called.
+  `V3 -f3-> V2 -f4-> V`, then three unique instances are created - one for each CALL_PATH irrespective of how many times
+  its called.
 * `DEFAULT`
   this means a new instance is created for every vajram invocation. If no scope is provided, this is the inferred scope.
 
@@ -348,4 +781,271 @@ uint64
 *
 ```
 
+## Design patterns
 
+API design patterns built from the language's features are described in
+[KEKA_DESIGN_PATTERNS.md](KEKA_DESIGN_PATTERNS.md). They are conventions, not language features.
+
+## Candidate feature Specs
+
+Features in this section are **not** part of the language yet. They are designs under consideration, recorded so that
+the reasoning is not lost. Nothing here is implemented, and nothing elsewhere in this spec depends on it.
+
+### Allocation tracking by scope segments
+
+**Status:** candidate. Supports future debug tools that report which scope holds how much memory, and why.
+
+* A scope's memory is a list of **segments**. Each invocation that allocates into a scope, including a dependency
+  allocating into its caller's scope through [destination passing](#scopes), gets its own segment there.
+* Each segment records the invocation that allocated into it: the vajram, the dependency facet, and the call path.
+* Debug tools walk a scope's segments to report how much memory it holds and which dependency allocated it. This costs
+  one record per segment, not per object.
+* Release builds may keep the segments and drop the records.
+
+### Drafts
+
+**Status:** candidate. Designed, then left out of the core language: the problems it solves are also solved, with
+somewhat more ceremony, by the core features. Recorded so the design is not lost.
+
+A **draft** would be a value under initialization: one whose model's `start` has not run yet. The terms follow the
+literature on object initialization, for example the *free* and *committed* objects of Summers and Müller
+(*Freedom before commitment*, OOPSLA 2011). Being a draft and being mutable would be independent, giving four forms:
+
+|         | Immutable | Mutable |
+|---------|-----------|---------|
+| Started | `T`       | `*T`    |
+| Draft   | `%T`      | `*%T`   |
+
+* A draft's fields can be read, and a mutable draft's fields written directly. The model's operations are not
+  available on a draft. Starting a draft runs `start`. Starting `*%T` consumes it; starting `%T` does not, so one
+  immutable draft can be started many times.
+* A `` `ref `` model would get its identity when it starts, so its draft would be plain data that can be copied and
+  sent across process boundaries.
+* A started value could be turned back into a draft in place with exclusive access (*unpacking*, in the terms of the
+  Boogie verification methodology), and started again afterwards.
+* It is called *draft* rather than *pre* because `pre` is kept for [contracts](#contracts).
+
+What drafts would add, and what the core language uses instead:
+
+| Use                                                               | With drafts                     | Core language instead                                     |
+|-------------------------------------------------------------------|---------------------------------|-----------------------------------------------------------|
+| Telling unvalidated data from validated data by type              | `%Order` versus `Order`         | Parsers return `Order?`; a separate raw model when needed |
+| Describing a resource so that the caller's block creates it       | Return `%Transaction`           | Return a configuration model (`TxConfig`)                 |
+| Changing a value in place and validating again                    | Unpack, then start again        | `copy` with changes, then construct again                 |
+| Building one value step by step across several makers              | Mutable drafts                  | Not supported                                             |
+
+#### Incremental construction
+
+Building one value step by step across several makers, where each maker sets only some required fields, would need the
+compiler to know which fields each maker sets. Two known approaches:
+
+* **Declared write sets.** A maker's signature lists the fields it guarantees to set, for example
+  `*%Money{amountMinor, currency} m`. The compiler checks the maker's body against the list, and the caller treats
+  those fields as set after the call. Related to the guaranteed-write contract in
+  [Write-only references](#write-only-references).
+* **Masked types** (Qi and Myers, *Masked types for sound object initialization*, POPL 2009). The type records which
+  fields are still missing, for example `*%Money\currency`, and a maker's signature says which mask it takes and which
+  it returns.
+
+### Contracts
+
+**Status:** candidate. Keka will have contracts eventually.
+
+Contracts ("design by contract", from Eiffel) let a vajram or a model state what it expects and what it guarantees, so
+that the compiler or the runtime can check it:
+
+| Kind          | Meaning                                                   | Who must make it true |
+|---------------|-----------------------------------------------------------|-----------------------|
+| Precondition  | Holds when a vajram is called                             | The caller            |
+| Postcondition | Holds when a vajram completes                             | The vajram            |
+| Invariant     | Holds for every started value of a model                  | The model             |
+
+* Contracts can be checked at runtime (as in Eiffel and Ada 2012), or proved at compile time (as in Dafny and SPARK).
+  Keka prefers compile-time checking where it is feasible.
+* A model's `start` is where its invariants are established. Field constraints (a rating from 0 to 10, a currency code
+  of three letters) are invariants written declaratively.
+* The words `pre` and `post` are kept for contracts.
+
+### Parent models with either semantics
+
+**Status:** candidate. Deferred to keep the first version simple: today every model declares value or `` `ref ``
+semantics.
+
+* A parent model could declare *either*: its implementations may be value models or `` `ref `` models. A concrete
+  implementation is always one or the other. Java's Project Valhalla takes this approach: `java.lang.Number` becomes
+  an abstract value class so that `Integer` (a value class) and `BigInteger` (an identity class) can both extend it.
+* On an *either* type, the compiler allows only what is valid for both kinds. `copy`, sending to a remote callee, and
+  persisting across `~~` are compile errors, and a vajram whose output is an *either* type is never deduped or cached.
+* `==` means "indistinguishable": equal contents for a value, the same object for a `` `ref `` value.
+* If [drafts](#drafts) are added, their notation must be the same for every model, so that code written against an
+  *either* parent means the same thing whichever implementation it receives.
+
+### Effect keys
+
+**Status:** candidate. Makes effects safe to repeat, so that vajrams with global effects can be retried, hedged and
+resumed.
+
+* The runtime provides an injectable **effect key** for each logical call. It is derived from the request and the
+  call's [call path](#call-path), so it is the same for every attempt of that call: retries, hedged attempts, and runs
+  resumed after a crash or a `~~` suspension.
+* Models that perform effects (an HTTP POST, a payment client, a message producer) accept the key and send it with the
+  effect. The receiving system records the keys it has seen and ignores duplicates. This turns a call that may run
+  more than once into an effect that happens exactly once.
+* A vajram that sends every global effect with its effect key may declare itself [idempotent](#idempotency), so it can
+  be retried and hedged again.
+
+Use cases:
+
+* **Unknown outcome.** A payment POST times out, or the connection drops during a commit. The caller cannot tell
+  "failed" from "succeeded, but the response was lost". With the key, it can retry safely.
+* **Crash recovery and `~~` resume.** The process sends the effect, then crashes before recording that it did. On
+  resume, the call runs again, and the receiver ignores the duplicate.
+* **Hedging a call with effects** for latency.
+* **At-least-once message delivery.** A consumer that processes the same message twice.
+* **Retries by the application's own clients** (a mobile app resending a request, a user clicking twice). Such a retry
+  is a new request, so the key must include a request key supplied by the client.
+
+### Write-only references
+
+**Status:** candidate. Written against an earlier draft of the memory model, which had read (`r`, written `-T`) and
+read-write (`rw`, written `-*T`) references. The current [Memory model](#memory-model) has no reference types: it has
+immutable and mutable borrows. Whether `w` returns as a borrow mode is an open question.
+
+#### What it is
+
+A write-only reference (`w`) is a third kind of reference to a place (a model field, a local, or a facet slot). Through
+it the holder can change the place but can never observe its contents.
+
+"Observe" covers everything the holder gets back from an operation: its return value and any error it raises. The
+implementation of an operation may read the place internally, for example to find the end of a list. Nothing it reads
+may reach the holder. A `w` reference can be dropped without being written.
+
+#### Write operations
+
+Only write operations can be called through a `w` reference. A type declares which of its operations are write
+operations, and the compiler checks each declaration: the operation returns nothing derived from the place's contents,
+and it cannot fail for a reason that depends on them.
+
+Built-in types have this fixed set:
+
+| Operation                  | Write operation? | Reason                                                 |
+|----------------------------|------------------|--------------------------------------------------------|
+| Overwrite the place        | yes              | returns nothing about the old value                    |
+| `List` append              | yes              | returns nothing, not even the new index                |
+| `Set` add                  | yes              | does not report whether the element was already there  |
+| `Map` put                  | yes              | does not return the previous value                     |
+| `List` set at an index     | no               | an out-of-bounds error reveals the length              |
+| insert, remove, and others | no               | depend on or reveal the contents                       |
+
+* **Errors count as reads.** A bounded list whose append fails when full reveals its size. A write operation is either
+  infallible or fails only for reasons unrelated to the contents.
+* User models and `` `ref `` models (for example a message producer) declare their own write operations under the same
+  check.
+
+#### Sharing
+
+* Concurrent dependency calls (see [References across awaits](#references-across-awaits)) may each receive a `w`
+  reference to the same place. Each reference stays live for its whole call, across every await in it. No holder can
+  read, so no holder can see the place change under it.
+* A write operation must not suspend. It runs from start to finish before any other operation starts, so concurrent
+  holders never interleave inside one.
+* Sharing needs all holders to run in one sequential scope, in which the runtime never runs two operations at the same
+  time. Interleaving at awaits is allowed. Across sequential scopes (for example across threads), a `w` reference is
+  **unique**: while one exists, no other reference of any kind to that place, or to any part or parent of it, may exist.
+* A reference to a field or element counts as a reference to its whole parent.
+* A `w` reference is never live at the same time as an `r` or `rw` reference to the same place. A call receiving `w`
+  and a call receiving `r` or `rw` to the same place must be ordered by the developer.
+
+The compiler checks these rules statically against the facet graph, not source order.
+
+#### Ordering of shared writers
+
+Write operations differ in whether their order changes the result:
+
+* Appends commute up to order: in any order, the list ends up with the same elements.
+* `Set` adds commute fully.
+* `Map` puts commute when their keys differ. The compiler treats them as commuting only when it can prove this.
+* Overwrites commute with nothing. An overwrite after appends discards them.
+
+Shared writers may be left unordered by the facet graph only if all their operations commute with each other.
+Otherwise the compiler requires a graph edge between them.
+
+When unordered appends run in an order decided at runtime, the relative order of elements from different writers is
+unspecified. Elements from one writer keep that writer's order. A reader must not depend on the order across writers.
+If it needs to, the developer orders the writers in the graph.
+
+A first-wins choice between writers does not need shared overwrites. The `or` operator expresses it as a single write
+(`result = a or b`).
+
+#### Slot state and the read check
+
+The compiler tracks whether a place holds a valid value: `uninit`, `init` or `maybe-init`.
+
+* A write makes the place `init`. When branches merge, the weaker state wins, so a write on only one branch gives
+  `maybe-init`. A loop that may run zero times does the same.
+* A model place is `init` when every field is `init`. A field with a default, and a `T?` field (which defaults to
+  `nil`), counts as initialized from the start. Only required fields without a default need to be written.
+* A collection place (`List`, `Set` or `Map`) starts empty and counts as `init`, so an append never meets an `uninit`
+  place.
+* Every read of the place must be ordered in the facet graph after every writer whose writes it must see. Each read
+  takes a fresh `r` reference, which is stable for its own lifetime.
+* **Converting a place to a read** is a compile error unless the place is `init`. Conversion points are: taking an `r`
+  reference, passing the place to something that reads it, and calling `make` on it. The error names the path on which
+  the write might not happen.
+* Not writing is fine if nothing reads the place afterwards. A failed vajram discards its slots, so no check applies.
+* The check is conservative and can reject correct code when branches are correlated. An explicit fallback at the
+  conversion point (for example `slot.orElse(fallback)`) makes the place `init` without relying on a write.
+
+#### Calls
+
+A caller cannot see inside the callee, so it relies on the callee's signature.
+
+* A plain `w` parameter means the callee *may* write. After the call the place is `maybe-init`.
+* A guaranteed form (syntax undecided, written `w!` here) means the callee writes on every successful path. The compiler
+  checks the callee body against it, and the caller sees `init` after the call.
+* A read of the place that depends on a soon or later dependency must wait for that dependency to complete in the facet
+  graph.
+
+#### Variance
+
+Reference kinds differ in variance with respect to the type they refer to:
+
+| Kind | Variance      | Reason                                    |
+|------|---------------|-------------------------------------------|
+| `r`  | covariant     | values are only taken out                 |
+| `w`  | contravariant | values are only put in                    |
+| `rw` | invariant     | both happen, so neither direction is safe |
+
+Models are specifications with several implementations (`Type#default`, `Type#Json`, ...), and an implementation is a
+subtype of its model. Because `w` is contravariant, a `w Order` can be passed where a `w Order#Json` is expected: the
+callee only writes `Order#Json` values, and a place that accepts any `Order` can hold them. The reverse is not allowed. A
+`rw` reference needs an exact type match. Contravariance also holds for appends: a callee that appends `Dog` values
+through a `w List<Dog>` can be given a `w List<Animal>`.
+
+#### What it enables
+
+* **Construction in place.** With a guarantee that a slot is written before it is read, a callee can build a large model
+  or buffer directly where the caller wants it. No default fill, move or copy is needed. Rust cannot express this
+  safely: `&mut MaybeUninit<T>` needs `unsafe` and relies on discipline.
+* **Sound polymorphism over model implementations.** A producer of a specific implementation can write into a slot
+  declared with the model type, so callers do not need slots of the exact implementation type.
+* **No read dependency.** The callee cannot observe the previous contents, so its result cannot depend on them. The
+  compiler can drop writes that are overwritten and can reorder or parallelize writes more freely. In the facet graph a
+  write creates no read-after-write edge, so more facets can run independently.
+* **Reactive writers to one destination.** Several facets can append to the same list or producer buffer as each one
+  becomes ready, without exclusive access and without waiting for a join.
+* **A fit with facets.** A facet is a slot assigned once, and a write reference is the same idea made explicit.
+
+#### Limits and open questions
+
+* Memory safety does not depend on this feature. Sharing is safe because no holder can read.
+* It is not yet verified that Krystex runs concurrent dependency calls in one sequential scope. If it can run them on
+  different threads, shared `w` references need write operations that are safe across threads.
+* Appends from different threads to one destination are not covered. They need a hand-off, such as moving a
+  scope-local buffer into a multi-producer channel whose single consumer owns the destination. The channel's
+  correctness is a trusted runtime claim that the type system cannot check.
+* References cannot be element types of collections or fields of models. A `List<w X>` would need to be linear, so that
+  taking an element out moves it.
+* Syntax for the guaranteed form (`w!` or an annotation on `w`) is undecided.
+* Without the guaranteed-write contract, the variance rule and shared commuting writes, `w` is only an `rw` with fewer
+  abilities and should not be added.
