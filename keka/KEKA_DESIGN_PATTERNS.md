@@ -12,7 +12,7 @@ makers, one for each way of building it.
   it. Returning the value copies nothing: [destination passing](KEKA_LANGUAGE_SPEC.md#scopes) allocates it directly in
   the caller's scope.
 * For a `` `ref `` model, a maker returns the constructed resource. For a
-  [must-consume](KEKA_LANGUAGE_SPEC.md#must-consume-models) model, returning it transfers ownership, and with it the
+  [must-consume](KEKA_LANGUAGE_SPEC.md#must-consume-types) model, returning it transfers ownership, and with it the
   obligation to consume it, to the caller.
 * A `` `ref `` maker can also return a configuration value instead, and let the caller construct the resource in its
   own block.
