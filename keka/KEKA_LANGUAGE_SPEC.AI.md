@@ -799,22 +799,35 @@ A resolver, a field or an `out` block may call a vajram as an expression, within
 * **Permissions** apply as for a dependency, and an inline call extends the [call path](#call-path) through its call
   site. The callee's injections are resolved as for a dependency.
 
-**Arguments** are named, as in a dependency invocation. A vajram can also accept them by position by declaring
-`` `positional ``. Its input order then becomes part of its contract. Positional arguments come first, then named
-ones:
+**Arguments** are bound to inputs by name, by default:
 
 ```keka
-`pure `positional
-vajram max(a: int64, b: int64) out `now int64 { ... }
-
-{ max(1, score) }               // positional
-{ max(a = 1; b = score) }       // named
-{ round(score, digits = 2) }    // positional, then named
+{ greeting(name = user; formal = true) }
 ```
 
-**Built-in functions.** `max`, `min` and `round` are `` `pure ``, `` `positional `` system vajrams in `lang.math`,
-lowered directly to native operations. They work on any numeric type, with both arguments of the same type. Only
-system vajrams can be polymorphic like this until Keka has generics.
+A vajram can instead bind its inputs by position, declared with `` `inputs(bindBy = POS) ``. Every caller then passes
+its arguments in declared input order, and that order becomes part of the vajram's contract:
+
+```keka
+`pure `inputs(bindBy = POS)
+vajram max(a: int64, b: int64) out `now int64 { ... }
+
+{ max(1, score) }
+```
+
+* How arguments are bound is declared by the callee, not chosen by the caller, so every call to a vajram looks the
+  same. Calling a vajram by position when it binds by name, or the other way round, is a compile error.
+* A call never mixes the two. Named arguments are separated by `;`, positional ones by `,`. (Mixing would mainly
+  serve inputs with default values, which vajram inputs do not have.)
+* A positional call passes exactly one argument per input.
+* **Bare calls are vajram calls.** In a logic block, a bare `f(...)` always calls a vajram. Code in the target
+  language is reachable only as a method call: `x.f(...)`.
+* Dependency invocations bind by name, as described in [The dependency Facet](#the-dependency-facet). How a vajram
+  that binds by position is called as a dependency is not yet defined.
+
+**Built-in functions.** `max`, `min` and `round` are `` `pure `` system vajrams in `lang.math` that bind their inputs by
+position, lowered directly to native operations. They work on any numeric type, with both arguments of the same type.
+Only system vajrams can be polymorphic like this until Keka has generics.
 
 ### Errability
 
