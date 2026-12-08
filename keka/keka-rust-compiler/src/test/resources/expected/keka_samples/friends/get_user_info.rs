@@ -25,7 +25,7 @@ pub mod get_user_info {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc("user-".to_string() + _inputs.userId.as_str()))
+                Ok(_arena.alloc(("user-".to_string() + _inputs.userId.as_str())))
             });
         }
         __out

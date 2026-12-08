@@ -25,7 +25,7 @@ pub mod get_product_details {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc("details-of-".to_string() + _inputs.productId.as_str()))
+                Ok(_arena.alloc(("details-of-".to_string() + _inputs.productId.as_str())))
             });
         }
         __out

@@ -15,7 +15,8 @@ keka_file: package_decl imports_decl* top_level_file_element+ ;
 
 top_level_file_element: vajram_def | type_def | model_def;
 
-vajram_def : annotation* VAJRAM ID inputs_decl output_decl injection_decl? permissions? '{' (computed_facet)* output_block'}' ;
+// `vajram*` declares a vajram with an effect: it changes state outside its own scope.
+vajram_def : annotation* VAJRAM MUTATION? ID inputs_decl output_decl injection_decl? permissions? '{' (computed_facet)* output_block'}' ;
 
 type_def : annotation_def;
 
@@ -112,7 +113,9 @@ annotation_array: '[' (annotation_value (COMMA annotation_value)* COMMA?)? ']';
 
 permissions: PERMIT callers?;
 
-callers: CALLERS (annotation* ID (COMMA annotation* ID)* | (annotation* PUBLIC));
+// Who may call a vajram: named vajrams, or a level - private (the same file), package (the same
+// package, the default without a `permit callers` clause), module (the compilation unit), public.
+callers: CALLERS (annotation* ID (COMMA annotation* ID)* | (annotation* (PUBLIC | PRIVATE | PACKAGE | MODULE)));
 
 // A leading `*` makes the declared value mutable (recursively): `*T x` on an input is a mutable
 // borrow, and on a facet or local a mutable value.
@@ -168,18 +171,26 @@ assign_stat: (local_declaration ASSIGN)? expr SEMI;
 // A local variable may carry a completion marker (e.g. `x: Map<K, V>~`), unlike an input.
 local_declaration: annotation* ID COLON type;
 
+// Alternatives are listed from tightest to loosest binding: postfix accessors, then prefix `not`, then
+// `mul div rem`, `+ sub`, the ordering comparisons, `eq`, `and`, `or`. A `not` written before a
+// comparison operator negates that comparison (`a not eq b` is `not (a eq b)`).
 expr: var_use
     | STRING_LITERAL
     | NUM_LITERAL
+    | FLOAT_LITERAL
     | bool
-    | NOT expr
-    | expr PLUS expr
-    | expr MUL expr
-    | expr IS_EQ expr
+    | LPAREN expr RPAREN
     | func_chain
     | expr accessor func_chain
     | expr accessor ID
     | expr '::' ID
+    | NOT expr
+    | expr op=(MUL | DIV | REM) expr
+    | expr op=(PLUS | SUB) expr
+    | expr NOT? op=(LT | LE | GT | GE) expr
+    | expr NOT? op=IS_EQ expr
+    | expr op=AND expr
+    | expr op=OR expr
     | HASH? func_call_in_output_logic
     | NEW HASH? func_call_in_output_logic
     | new_model
@@ -220,6 +231,15 @@ HASH : '#' ;
 
 IS_EQ : 'eq' ;
 MUL : 'mul' ;
+SUB : 'sub' ;
+DIV : 'div' ;
+REM : 'rem' ;
+LT : 'lt' ;
+LE : 'le' ;
+GT : 'gt' ;
+GE : 'ge' ;
+AND : 'and' ;
+OR : 'or' ;
 VAJRAM : 'vajram' ;
 TYPE : 'type' ;
 MODEL : 'model' ;
@@ -232,6 +252,7 @@ FROM: 'from';
 
 PUBLIC: 'public';
 PRIVATE: 'private';
+MODULE: 'module';
 PERMIT: 'permit';
 CALLERS: 'callers' ;
 PACKAGE: 'package';
@@ -244,7 +265,9 @@ LATER : '~~';
 DOT: '.';
 BACKTICK: '`';
 
-NUM_LITERAL : [0-9]+ ;
+// A leading `-` belongs to the literal; there is no unary minus on expressions.
+FLOAT_LITERAL : '-'? [0-9]+ '.' [0-9]+ ([eE] [+-]? [0-9]+)? | '-'? [0-9]+ [eE] [+-]? [0-9]+ ;
+NUM_LITERAL : '-'? [0-9]+ ;
 TRUE : 'true' ;
 FALSE : 'false' ;
 STRING: 'string' ;

@@ -22,6 +22,9 @@ public sealed interface Expr {
 
   record IntLiteral(String text) implements Expr {}
 
+  /** A float literal, e.g. {@code 0.5}, {@code -2.5}, {@code 1e-3}. */
+  record FloatLiteral(String text) implements Expr {}
+
   record BoolLiteral(boolean value) implements Expr {}
 
   /** An ordered array literal, e.g. {@code ["first", "second"]}. */

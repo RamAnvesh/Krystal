@@ -25,7 +25,7 @@ pub mod get_friends_of_user {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc(vec![(*_inputs.userId).clone() + "-friend1", (*_inputs.userId).clone() + "-friend2"]))
+                Ok(_arena.alloc(vec![((*_inputs.userId).clone() + "-friend1"), ((*_inputs.userId).clone() + "-friend2")]))
             });
         }
         __out

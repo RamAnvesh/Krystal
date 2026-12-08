@@ -122,7 +122,7 @@ pub mod same_account {
                 let _inputs = &_inputs[__i];
                 let first = Clone::clone(&first[__i]);
                 let second = Clone::clone(&second[__i]);
-                Ok(_arena.alloc(first == second))
+                Ok(_arena.alloc((first == second)))
             });
         }
         __out
@@ -181,7 +181,7 @@ pub mod same_money {
                 let _inputs = &_inputs[__i];
                 let first = Clone::clone(&first[__i]);
                 let second = Clone::clone(&second[__i]);
-                Ok(_arena.alloc(first == second))
+                Ok(_arena.alloc((first == second)))
             });
         }
         __out
@@ -240,7 +240,7 @@ pub mod different_money {
                 let _inputs = &_inputs[__i];
                 let first = Clone::clone(&first[__i]);
                 let second = Clone::clone(&second[__i]);
-                Ok(_arena.alloc(first == second))
+                Ok(_arena.alloc((first == second)))
             });
         }
         __out

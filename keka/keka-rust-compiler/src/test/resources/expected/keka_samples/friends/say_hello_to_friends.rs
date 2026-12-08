@@ -45,7 +45,7 @@ pub mod say_hello_to_friends {
                 let mut __v = Vec::with_capacity(__n);
                 for __i in 0..__n {
                     let _inputs = &_inputs[__i];
-                    __v.push(&*_arena.alloc(vec![(*_inputs.userId).clone() + "-friend1", (*_inputs.userId).clone() + "-friend2"]));
+                    __v.push(&*_arena.alloc(vec![((*_inputs.userId).clone() + "-friend1"), ((*_inputs.userId).clone() + "-friend2")]));
                 }
                 __v
             })
@@ -134,7 +134,7 @@ pub mod say_hello_to_friends {
                     Ok(__v) => __v,
                     Err(__e) => break '__item Err(__e),
                 };
-                Ok(_arena.alloc("Hello Friends of ".to_string() + userInfo + "! " + friends))
+                Ok(_arena.alloc(((("Hello Friends of ".to_string() + userInfo) + "! ") + friends)))
             });
         }
         __out

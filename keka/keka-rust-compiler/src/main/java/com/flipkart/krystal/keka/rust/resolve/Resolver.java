@@ -40,6 +40,8 @@ public final class Resolver {
     ModelValidator.validate(files, table, diagnostics);
     KindValidator.validate(files, table, diagnostics);
     OwnershipValidator.validate(files, table, diagnostics);
+    OperatorValidator.validate(files, table, diagnostics);
+    EffectValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
       VajramDef vajram = file.vajram();
       Map<String, Boolean> facetFanout = new HashMap<>();
@@ -330,6 +332,38 @@ public final class Resolver {
               + "' (callers: "
               + named.callers().stream().map(Callers.Caller::name).toList()
               + ")");
+      return;
+    }
+    if (callee.vajram().callers() instanceof Callers.Public
+        || callee.vajram().callers() instanceof Callers.Named) {
+      return;
+    }
+    // A level; without `permit callers`, a vajram is package-private.
+    String level =
+        callee.vajram().callers() instanceof Callers.Level declared
+            ? declared.level()
+            : Callers.Level.PACKAGE;
+    boolean permitted =
+        switch (level) {
+          case Callers.Level.PRIVATE -> caller.sourcePath().equals(callee.sourcePath());
+          case Callers.Level.PACKAGE -> caller.packageSegments().equals(callee.packageSegments());
+          default -> true; // module: every vajram in this compilation unit
+        };
+    if (!permitted) {
+      diagnostics.error(
+          location,
+          "Vajram '"
+              + callee.vajram().name()
+              + "' can only be called "
+              + (level.equals(Callers.Level.PRIVATE)
+                  ? "from its own file"
+                  : "from package '" + String.join(".", callee.packageSegments()) + "'")
+              + (callee.vajram().callers() == null
+                  ? " (no 'permit callers' means package)"
+                  : " (permit callers " + level + ")")
+              + ", not from '"
+              + caller.vajram().name()
+              + "'");
     }
   }
 

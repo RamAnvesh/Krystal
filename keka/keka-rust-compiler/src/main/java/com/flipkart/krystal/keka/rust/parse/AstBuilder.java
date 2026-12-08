@@ -301,7 +301,8 @@ public final class AstBuilder {
         injections,
         computedFacets,
         toOutputBlock(ctx.output_block()),
-        loc(ctx));
+        loc(ctx),
+        ctx.MUTATION() != null);
   }
 
   private VajramAnnotation toVajramAnnotation(AnnotationContext ctx) {
@@ -344,6 +345,15 @@ public final class AstBuilder {
         callers.annotation().stream().map(this::toVajramAnnotation).toList();
     if (callers.PUBLIC() != null) {
       return new Callers.Public(annotations);
+    }
+    if (callers.PRIVATE() != null) {
+      return new Callers.Level(annotations, Callers.Level.PRIVATE);
+    }
+    if (callers.PACKAGE() != null) {
+      return new Callers.Level(annotations, Callers.Level.PACKAGE);
+    }
+    if (callers.MODULE() != null) {
+      return new Callers.Level(annotations, Callers.Level.MODULE);
     }
     List<Caller> entries = new ArrayList<>();
     List<VajramAnnotation> pendingAnnotations = new ArrayList<>();
@@ -621,6 +631,9 @@ public final class AstBuilder {
       if (ctx.NUM_LITERAL() != null) {
         return new Expr.IntLiteral(ctx.NUM_LITERAL().getText());
       }
+      if (ctx.FLOAT_LITERAL() != null) {
+        return new Expr.FloatLiteral(ctx.FLOAT_LITERAL().getText());
+      }
       if (ctx.bool() != null) {
         return new Expr.BoolLiteral(ctx.bool().TRUE() != null);
       }
@@ -651,6 +664,9 @@ public final class AstBuilder {
     }
     if (childExprs == 1) {
       Expr target = toExpr(ctx.expr(0));
+      if (ctx.LPAREN() != null) {
+        return target; // grouping is kept by the tree's shape
+      }
       if (ctx.NOT() != null) {
         return new Expr.Not(target);
       }
@@ -667,11 +683,30 @@ public final class AstBuilder {
       diagnostics.error(loc(ctx), "Unrecognized unary/postfix expression: " + ctx.getText());
       return target;
     }
-    // childExprs == 2: binary '+', 'mul' or 'eq'
+    // childExprs == 2: a binary operator, optionally negated (`a not eq b`).
     Expr left = toExpr(ctx.expr(0));
     Expr right = toExpr(ctx.expr(1));
-    String op = ctx.PLUS() != null ? "+" : ctx.MUL() != null ? "*" : "==";
-    return new Expr.BinaryOp(left, op, right);
+    Expr binary = new Expr.BinaryOp(left, binaryOperator(ctx.op.getType()), right);
+    return ctx.NOT() != null ? new Expr.Not(binary) : binary;
+  }
+
+  /** A binary operator's AST spelling: the Rust operator it means for built-in types. */
+  private static String binaryOperator(int token) {
+    return switch (token) {
+      case KekaLexer.PLUS -> "+";
+      case KekaLexer.SUB -> "-";
+      case KekaLexer.MUL -> "*";
+      case KekaLexer.DIV -> "/";
+      case KekaLexer.REM -> "%";
+      case KekaLexer.LT -> "<";
+      case KekaLexer.LE -> "<=";
+      case KekaLexer.GT -> ">";
+      case KekaLexer.GE -> ">=";
+      case KekaLexer.IS_EQ -> "==";
+      case KekaLexer.AND -> "&&";
+      case KekaLexer.OR -> "||";
+      default -> throw new IllegalStateException("Unknown binary operator token " + token);
+    };
   }
 
   private SourceLocation loc(ParserRuleContext ctx) {

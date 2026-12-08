@@ -18,6 +18,7 @@ import com.flipkart.krystal.keka.rust.ast.VajramAnnotation;
 import com.flipkart.krystal.keka.rust.ast.VajramDef;
 import com.flipkart.krystal.keka.rust.ast.VajramFile;
 import com.flipkart.krystal.keka.rust.cli.RustCompilerMain.Target;
+import com.flipkart.krystal.keka.rust.resolve.ExprTypes;
 import com.flipkart.krystal.keka.rust.resolve.SymbolTable;
 import com.flipkart.krystal.keka.rust.system.SystemVajram;
 import java.nio.file.Path;
@@ -52,6 +53,55 @@ public final class RustEmitter {
 
   /** Whether the Vajram being emitted yields one {@code Result} per input. */
   private boolean currentErrable;
+
+  /** Static types of the current vajram's expressions. */
+  private ExprTypes currentTypes;
+
+  /**
+   * Whether a field's value can fail per element by itself: integer {@code +}, {@code sub} and
+   * {@code mul} fail the element on overflow, so the field holds a {@code Result} per input.
+   */
+  private boolean canFailPerElement(ComputedFacet facet) {
+    if (!(facet instanceof Field field)) {
+      return false;
+    }
+    boolean[] found = {false};
+    walkExprs(
+        field.value(),
+        expr -> {
+          if (expr instanceof Expr.BinaryOp binary
+              && (binary.operator().equals("+")
+                  || binary.operator().equals("-")
+                  || binary.operator().equals("*"))
+              && ExprTypes.isInteger(currentTypes.operandType(binary))) {
+            found[0] = true;
+          }
+        });
+    return found[0];
+  }
+
+  private static void walkExprs(Expr expr, java.util.function.Consumer<Expr> visitor) {
+    visitor.accept(expr);
+    if (expr instanceof Expr.BinaryOp binary) {
+      walkExprs(binary.left(), visitor);
+      walkExprs(binary.right(), visitor);
+    } else if (expr instanceof Expr.Not not) {
+      walkExprs(not.operand(), visitor);
+    } else if (expr instanceof Expr.Array array) {
+      array.elements().forEach(element -> walkExprs(element, visitor));
+    } else if (expr instanceof Expr.MemberAccess access) {
+      walkExprs(access.target(), visitor);
+    } else if (expr instanceof Expr.ChainedCall chained) {
+      walkExprs(chained.target(), visitor);
+      chained.call().calls().forEach(call -> call.args().forEach(a -> walkExprs(a, visitor)));
+    } else if (expr instanceof Expr.FuncChain chain) {
+      chain.calls().forEach(call -> call.args().forEach(a -> walkExprs(a, visitor)));
+    } else if (expr instanceof Expr.Call call) {
+      call.args().forEach(a -> walkExprs(a, visitor));
+    } else if (expr instanceof Expr.NewModel newModel) {
+      newModel.arguments().forEach(argument -> walkExprs(argument.value(), visitor));
+    }
+  }
 
   /**
    * Facets of the current Vajram whose batch vector holds a {@code Result} per input <i>and</i>
@@ -161,6 +211,7 @@ public final class RustEmitter {
             .map(RustEmitter::facetName)
             .collect(Collectors.toSet());
     currentErrable = symbolTable.isErrable(file);
+    currentTypes = new ExprTypes(symbolTable, vajram);
     propagating = computePropagating(vajram, facetNames);
     ExprEmitter exprs =
         new ExprEmitter(
@@ -171,7 +222,8 @@ public final class RustEmitter {
                 stringFacetNames,
                 symbolTable,
                 arenaFacetNames)
-            .withObjectNames(objectNames(vajram));
+            .withObjectNames(objectNames(vajram))
+            .withTypes(currentTypes);
 
     boolean inputsHaveLifetime = !vajram.inputs().isEmpty();
     emitInputsStruct(w, vajram, typeName, inputsHaveLifetime);
@@ -267,7 +319,7 @@ public final class RustEmitter {
 
   /** Whether the facet's batch vector holds a {@code Result} per input. */
   private boolean isResultVector(ComputedFacet facet, boolean tainted) {
-    if (tainted) {
+    if (tainted || canFailPerElement(facet)) {
       return true;
     }
     if (facet instanceof Dependency dependency) {
@@ -397,7 +449,8 @@ public final class RustEmitter {
       // the per-input entries can be cloned out (and `Shared`, in the async path) like any other
       // facet.
       String value = exprs.emit(field.value());
-      return collectPerInput(refs, local ? value : "&*_arena.alloc(" + value + ")", false);
+      return collectPerInput(
+          refs, local ? value : "&*_arena.alloc(" + value + ")", false, canFailPerElement(field));
     }
     Dependency dependency = (Dependency) facet;
     return emitBatchedInvocation(
@@ -420,7 +473,13 @@ public final class RustEmitter {
    * Err} and {@code itemExpr} isn't evaluated for it.
    */
   private String collectPerInput(Set<String> refs, String itemExpr, boolean itemIsResult) {
-    if (!isTainted(refs)) {
+    return collectPerInput(refs, itemExpr, itemIsResult, false);
+  }
+
+  /** {@code canFail}: the item expression itself may fail its element ({@code break '__item}). */
+  private String collectPerInput(
+      Set<String> refs, String itemExpr, boolean itemIsResult, boolean canFail) {
+    if (!isTainted(refs) && !canFail) {
       return "{ let mut __v = Vec::with_capacity(__n); for __i in 0..__n { "
           + perInputBindings(refs)
           + "__v.push("

@@ -725,7 +725,7 @@ class RustCompilerGoldenTest {
                 + "            let second = _secondValue_needs_second.await;\n")
         // Per-input entries are bound from the awaited facet vectors inside the batch loop.
         .contains("let first = match Clone::clone(&first[__i])")
-        .contains("Ok(&*_arena.alloc(first.to_string() + \"\"))")
+        .contains("Ok(&*_arena.alloc((first.to_string() + \"\")))")
         .doesNotContain("_secondValue_needs_first")
         .doesNotContain("_firstValue_needs_second")
         .contains(
@@ -773,7 +773,7 @@ class RustCompilerGoldenTest {
         .contains("let a = _combined_needs_a.await;\n")
         .contains("let b = _combined_needs_b.await;\n")
         .contains("let a = match Clone::clone(&a[__i])")
-        .contains("Ok(&*_arena.alloc(a.to_string() + b))");
+        .contains("Ok(&*_arena.alloc((a.to_string() + b)))");
     String combinedBody =
         diamond.substring(
             diamond.indexOf("let _combined_fut ="), diamond.indexOf("let (a, b, c, combined)"));
@@ -801,7 +801,7 @@ class RustCompilerGoldenTest {
 
     assertThat(RustCompilerMain.compile(sourceDir, outDir)).isTrue();
     assertThat(Files.readString(outDir.resolve("hello/hello.rs")))
-        .contains("\"Hello, \".to_string() + _inputs.name.as_str()");
+        .contains("(\"Hello, \".to_string() + _inputs.name.as_str())");
   }
 
   @Test
@@ -821,7 +821,7 @@ class RustCompilerGoldenTest {
 
     assertThat(RustCompilerMain.compile(sourceDir, outDir)).isTrue();
     assertThat(Files.readString(outDir.resolve("hello/hello.rs")))
-        .contains("\"Hello, \".to_string() + _inputs.name.as_str() + \"!\"");
+        .contains("((\"Hello, \".to_string() + _inputs.name.as_str()) + \"!\")");
   }
 
   @Test
@@ -834,14 +834,23 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("math.keka"),
         """
         package math;
-        vajram sumInts(left: int, right: int) out `now int { { left + right } }
+        vajram sumInts(left: int, right: int) out `now int? { { left + right } }
         vajram sumFloats(left: float, right: float) out `now float { { left + right } }
         vajram sumDoubles(left: double, right: double) out `now double { { left + right } }
         """);
 
     assertThat(RustCompilerMain.compile(sourceDir, outDir)).isTrue();
     String generated = Files.readString(outDir.resolve("math/math.rs"));
-    assertThat(generated).contains("_arena.alloc(*_inputs.left + *_inputs.right)");
+    // Integer `+` fails the element on overflow; float `+` cannot fail.
+    assertThat(generated)
+        .contains(
+            "match crate::keka_rt::add(crate::keka_rt::v::<i64, _>(_inputs.left),"
+                + " crate::keka_rt::v::<i64, _>(_inputs.right))")
+        .contains("Err(__e) => break '__item Err(__e)")
+        .contains(
+            "(crate::keka_rt::v::<f32, _>(_inputs.left) + crate::keka_rt::v::<f32, _>(_inputs.right))")
+        .contains(
+            "(crate::keka_rt::v::<f64, _>(_inputs.left) + crate::keka_rt::v::<f64, _>(_inputs.right))");
   }
 
   @Test
@@ -1314,6 +1323,185 @@ class RustCompilerGoldenTest {
             .contains(testCase.expectedError());
       }
     }
+  }
+
+  @Test
+  void enforcesCallerPermissionLevels(@TempDir Path tempDir) throws IOException {
+    String caller = "vajram user() out `now string { v: string = leaf(); { v } }\n";
+    // {permit clause, where the caller is, whether it compiles}
+    String[][] cases = {
+      {"permit callers private", "sameFile", "true"},
+      {"permit callers private", "samePackage", "false"},
+      {"", "samePackage", "true"},
+      {"", "otherPackage", "false"},
+      {"permit callers package", "otherPackage", "false"},
+      {"permit callers module", "otherPackage", "true"},
+      {"permit callers public", "otherPackage", "true"},
+    };
+    for (int i = 0; i < cases.length; i++) {
+      String[] c = cases[i];
+      Path source = Files.createDirectories(tempDir.resolve("src" + i));
+      String leaf = "vajram leaf() out `now string " + c[0] + " { { \"x\" } }\n";
+      Files.createDirectories(source.resolve("a"));
+      Files.createDirectories(source.resolve("b"));
+      switch (c[1]) {
+        case "sameFile" ->
+            Files.writeString(source.resolve("a/a.keka"), "package a;\n" + leaf + caller);
+        case "samePackage" -> {
+          Files.writeString(source.resolve("a/a.keka"), "package a;\n" + leaf);
+          Files.writeString(source.resolve("a/user.keka"), "package a;\n" + caller);
+        }
+        default -> {
+          Files.writeString(source.resolve("a/a.keka"), "package a;\n" + leaf);
+          Files.writeString(source.resolve("b/user.keka"), "package b;\n" + caller);
+        }
+      }
+      assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + i)))
+          .as(c[0] + " / " + c[1])
+          .isEqualTo(Boolean.parseBoolean(c[2]));
+    }
+  }
+
+  @Test
+  void validatesEffects() {
+    record Case(String source, String expectedError) {}
+    String store =
+        "vajram* insert(row: string) out `now string { { row } }\n"
+            + "`idempotent vajram* upsert(row: string) out `now string { { row } }\n"
+            + "vajram fill(items: *List<string>) out `now string { { \"ok\" } }\n"
+            + "`pure vajram twice(x: string) out `now string { { x + x } }\n";
+    for (Case testCase :
+        List.of(
+            new Case(
+                store
+                    + "vajram save(row: string) out `now string { r: string = insert(row = row); { r } }\n",
+                null),
+            new Case(
+                store
+                    + "vajram save(row: string) out `now string permit callers public { r: string = insert(row = row); { r } }\n",
+                "declare it 'vajram* save'"),
+            new Case(
+                store
+                    + "vajram* save(row: string) out `now string permit callers public { r: string = insert(row = row); { r } }\n",
+                null),
+            new Case(
+                store
+                    + "vajram local() out `now string permit callers public { items: *List<string> = []; r: string = fill(items = *items); { r } }\n",
+                null),
+            new Case(
+                store + "`idempotent vajram save(row: string) out `now string { { row } }\n",
+                "applies only to a vajram with an effect"),
+            new Case(
+                store
+                    + "`idempotent vajram* save(items: *List<string>) out `now string { { \"x\" } }\n",
+                "mutation is never idempotent"),
+            new Case(
+                store
+                    + "`idempotent vajram* save(row: string) out `now string { r: string = insert(row = row); { r } }\n",
+                "whose effect is not"),
+            new Case(
+                store
+                    + "`idempotent vajram* save(row: string) out `now string { r: string = upsert(row = row); { r } }\n",
+                null),
+            new Case(
+                store
+                    + "`pure vajram p(row: string) out `now string { r: string = twice(x = row); { r } }\n",
+                null),
+            new Case(
+                store
+                    + "`pure vajram p(row: string) out `now string { r: string = insert(row = row); { r } }\n",
+                "cannot have an effect"),
+            new Case(
+                store
+                    + "vajram reader(x: string) out `now string { { x } }\n"
+                    + "`pure vajram p(row: string) out `now string { r: string = reader(x = row); { r } }\n",
+                "which is not `pure"),
+            new Case(
+                "`pure vajram p() out `now string inject (console: ConsoleWriter) { { \"x\" } }\n",
+                "may inject only value models"))) {
+      var diagnostics = diagnoseSource("package test;\n" + testCase.source());
+      if (testCase.expectedError() == null) {
+        assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
+      } else {
+        assertThat(diagnostics.all().toString())
+            .as(testCase.source())
+            .contains(testCase.expectedError());
+      }
+    }
+  }
+
+  @Test
+  void validatesOperators() {
+    record Case(String source, String expectedError) {}
+    String leaf = "vajram leaf(x: int64) out `now int64 { { x } }\n";
+    for (Case testCase :
+        List.of(
+            new Case(
+                "vajram v(a: int64, b: int64) out `now bool { { a lt b and a not eq b } }\n", null),
+            new Case("vajram v(a: int32, b: int64) out `now bool { { a lt b } }\n", "same type"),
+            new Case("vajram v(a: int64) out `now int64 { { a + 1 } }\n", "must be errable"),
+            new Case("vajram v(a: int64) out `now int64? { { a + 1 } }\n", null),
+            new Case("vajram v(a: int64) out `now int64 { { a div 2 } }\n", null),
+            new Case(
+                "vajram v(a: int64, b: int64) out `now int64 { { a div b + 1 } }\n", "is errable"),
+            new Case("vajram v(a: string?) out `now bool { { a eq \"x\" } }\n", "is errable"),
+            new Case("vajram v(a: int64, b: int64) out `now bool { { a and b } }\n", "needs bools"),
+            new Case("vajram v(a: string) out `now bool { { not a } }\n", "'not' needs a bool"),
+            new Case("vajram v(a: bool) out `now bool { { a sub a } }\n", "needs numbers"),
+            new Case("vajram v(a: float64) out `now float64 { { a mul 2 sub -0.5 } }\n", null),
+            new Case("vajram v(a: int64) out `now float64? { { a mul 2.5 } }\n", "same type"),
+            new Case("vajram v(a: string, n: int32) out `now string { { a + n } }\n", null),
+            new Case(
+                leaf + "vajram v(a: int64) out `now int64? { r: int64 = leaf(x = a + 1); { r } }\n",
+                "rather than in a resolver"))) {
+      var diagnostics = diagnoseSource("package test;\n" + testCase.source());
+      if (testCase.expectedError() == null) {
+        assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
+      } else {
+        assertThat(diagnostics.all().toString())
+            .as(testCase.source())
+            .contains(testCase.expectedError());
+      }
+    }
+  }
+
+  @Test
+  void parsesOperatorPrecedenceAndNegatedComparisons() {
+    var diagnostics = new com.flipkart.krystal.keka.rust.diag.Diagnostics();
+    var parsed =
+        new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
+            .buildSource(
+                Path.of("ops.keka"),
+                """
+                package test;
+                vajram v(a: int64, b: int64, c: int64) out `now bool {
+                  { a + b mul c lt 10 or (a sub b) div c not eq -1 and 1.5 gt 0.5 }
+                }
+                """);
+    assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
+    var output =
+        (com.flipkart.krystal.keka.rust.ast.OutputBlock.Logic)
+            parsed.vajrams().get(0).vajram().outputBlock();
+    var root =
+        (com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) output.body().yield().values().get(0);
+    // `or` binds loosest; `and` binds tighter than `or`.
+    assertThat(root.operator()).isEqualTo("||");
+    var lessThan = (com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) root.left();
+    assertThat(lessThan.operator()).isEqualTo("<");
+    var sum = (com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) lessThan.left();
+    assertThat(sum.operator()).isEqualTo("+");
+    assertThat(((com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) sum.right()).operator())
+        .isEqualTo("*");
+    var and = (com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) root.right();
+    assertThat(and.operator()).isEqualTo("&&");
+    assertThat(and.left()).isInstanceOf(com.flipkart.krystal.keka.rust.ast.Expr.Not.class);
+    var negated = (com.flipkart.krystal.keka.rust.ast.Expr.Not) and.left();
+    var equality = (com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) negated.operand();
+    assertThat(equality.operator()).isEqualTo("==");
+    assertThat(equality.right())
+        .isEqualTo(new com.flipkart.krystal.keka.rust.ast.Expr.IntLiteral("-1"));
+    assertThat(((com.flipkart.krystal.keka.rust.ast.Expr.BinaryOp) and.right()).left())
+        .isEqualTo(new com.flipkart.krystal.keka.rust.ast.Expr.FloatLiteral("1.5"));
   }
 
   @Test

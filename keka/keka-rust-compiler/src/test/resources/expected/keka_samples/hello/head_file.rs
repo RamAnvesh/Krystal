@@ -67,7 +67,7 @@ pub mod head_file {
                 _deps
                     .console
                     .get()
-                    .println("Returning first ".to_string() + &(*_inputs.numChars).to_string() + " chars of file " + _inputs.filePath.as_str());
+                    .println(((("Returning first ".to_string() + &(*_inputs.numChars).to_string()) + " chars of file ") + _inputs.filePath.as_str()));
                 Ok(_arena.alloc(fileContent.chars().take((*_inputs.numChars) as usize).collect::<String>()))
             });
         }

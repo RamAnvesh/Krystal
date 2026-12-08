@@ -42,10 +42,11 @@ vajram commit(`own tx: Transaction, debited: string) out `now Receipt {
 }
 
 // The compiler checks that `tx` is consumed exactly once, after every other use of it: `commit`
-// depends on `debited`, so it runs after `debit` has finished with its borrow. Prints the account.
+// depends on `debited`, so it runs after `debit` has finished with its borrow. Committing is an
+// effect, and `transfer` is public, so it must say so: `vajram*`. Prints the account.
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=transfer -PvajramArgs="--account acc-1"
-vajram transfer(account: string)
+vajram* transfer(account: string)
     out string
     permit callers `outsideProcess public {
   tx: *Transaction = begin(account = account);

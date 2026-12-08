@@ -682,6 +682,9 @@ Operators are keywords, except `+`:
 
 * Both operands must have the same type. There are no implicit conversions: `int32 + int64` and `int64 + float64` are
   compile errors. Conversions are explicit calls.
+* **One exception, for now:** when either operand of `+` is a `string`, the other is written as text
+  (`"Returning first " + numChars + " chars"`). It may be replaced by an explicit conversion once text conversion is
+  available as a call.
 * A numeric literal takes the type of the other operand: in `count + 1`, `1` is an `int64` if `count` is. A literal
   with no other operand to take its type from is an `int64`, or a `float64` if written with a decimal point or an
   exponent.
@@ -1098,6 +1101,16 @@ compiler to know which fields each maker sets. Two known approaches:
   callers read without seeing the body.
 * Writing declarations name first ([Declarations](#declarations)) makes this possible without a keyword such as `var`:
   `name = value` declares, `name: Type = value` declares with a type.
+
+### Integer arithmetic in resolvers
+
+**Status:** candidate. Today integer `+`, `sub` and `mul` are rejected inside a dependency's resolver.
+
+* Integer `+`, `sub` and `mul` fail the element on overflow (see [Operators](#operators)). In a field or the `out`
+  block, a failure fails that element of the vajram. In a resolver it would have to fail the element *before* the
+  dependency is called: the failed element would be left out of the batch passed to the dependency, and the vajram's
+  output for that element would carry the error, as when a facet the resolver reads has failed.
+* Until then, compute the value in a field and pass the field to the resolver.
 
 ### Contracts
 

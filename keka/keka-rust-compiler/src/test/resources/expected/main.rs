@@ -217,6 +217,19 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "brierScore" => {
+            for _input in _inputs.keys() {
+                if ![].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for brierScore", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::brier_score::call(vec![keka_samples::math::operators::brier_score::BrierScoreInputs {}], &_arena, &_app_context)
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "checkCallPairing" => {
             for _input in _inputs.keys() {
                 if !["path"].contains(&_input.as_str()) {
@@ -543,6 +556,64 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "differs" => {
+            for _input in _inputs.keys() {
+                if !["a", "b"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for differs", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::differs::call(
+                vec![keka_samples::math::operators::differs::DiffersInputs {
+                    a: _arena.alloc(
+                        _inputs
+                            .get("a")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input a was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input a for differs");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input a for differs");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    b: _arena.alloc(
+                        _inputs
+                            .get("b")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input b was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input b for differs");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input b for differs");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "headFile" => {
             for _input in _inputs.keys() {
                 if !["numChars", "filePath"].contains(&_input.as_str()) {
@@ -646,6 +717,44 @@ fn main() {
                                 std::process::exit(2)
                             })
                             .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
+        "isValidConfidence" => {
+            for _input in _inputs.keys() {
+                if !["confidence"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for isValidConfidence", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::is_valid_confidence::call(
+                vec![keka_samples::math::operators::is_valid_confidence::IsValidConfidenceInputs {
+                    confidence: _arena.alloc(
+                        _inputs
+                            .get("confidence")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input confidence was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input confidence for isValidConfidence");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input confidence for isValidConfidence");
+                                std::process::exit(2)
+                            }),
                     ),
                 }],
                 &_arena,
@@ -926,6 +1035,64 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "safeRatio" => {
+            for _input in _inputs.keys() {
+                if !["total", "count"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for safeRatio", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::safe_ratio::call(
+                vec![keka_samples::math::operators::safe_ratio::SafeRatioInputs {
+                    total: _arena.alloc(
+                        _inputs
+                            .get("total")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input total was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input total for safeRatio");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input total for safeRatio");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    count: _arena.alloc(
+                        _inputs
+                            .get("count")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input count was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input count for safeRatio");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input count for safeRatio");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "sameAccount" => {
             for _input in _inputs.keys() {
                 if !["id"].contains(&_input.as_str()) {
@@ -1113,6 +1280,71 @@ fn main() {
                 };
                 println!("{}", _output);
             });
+        }
+        "scaledWeight" => {
+            for _input in _inputs.keys() {
+                if !["trust", "scale"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for scaledWeight", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::scaled_weight::call(
+                vec![keka_samples::math::operators::scaled_weight::ScaledWeightInputs {
+                    trust: _arena.alloc(
+                        _inputs
+                            .get("trust")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input trust was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input trust for scaledWeight");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input trust for scaledWeight");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    scale: _arena.alloc(
+                        _inputs
+                            .get("scale")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input scale was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input scale for scaledWeight");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input scale for scaledWeight");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
         }
         "transfer" => {
             for _input in _inputs.keys() {

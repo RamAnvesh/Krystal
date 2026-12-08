@@ -35,7 +35,7 @@ pub mod hello_world2 {
         for __i in 0..__n {
             let _inputs = &_inputs[__i];
             let greeting = Clone::clone(&greeting[__i]);
-            __out.push({ _arena.alloc(greeting.to_string() + "!") });
+            __out.push({ _arena.alloc((greeting.to_string() + "!")) });
         }
         __out
     }

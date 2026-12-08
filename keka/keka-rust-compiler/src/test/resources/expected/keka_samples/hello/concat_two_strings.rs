@@ -20,7 +20,7 @@ pub mod concat_two_strings {
         let mut __out: Vec<&'a String> = Vec::with_capacity(__n);
         for __i in 0..__n {
             let _inputs = &_inputs[__i];
-            __out.push({ _arena.alloc((*_inputs.first).clone() + _inputs.second.as_str()) });
+            __out.push({ _arena.alloc(((*_inputs.first).clone() + _inputs.second.as_str())) });
         }
         __out
     }

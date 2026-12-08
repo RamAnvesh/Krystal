@@ -6,6 +6,7 @@ import com.flipkart.krystal.keka.rust.ast.ModelDef;
 import com.flipkart.krystal.keka.rust.ast.Statement;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
 import com.flipkart.krystal.keka.rust.ast.YieldStatement;
+import com.flipkart.krystal.keka.rust.resolve.ExprTypes;
 import com.flipkart.krystal.keka.rust.resolve.SymbolTable;
 import java.util.HashMap;
 import java.util.List;
@@ -91,6 +92,78 @@ public final class ExprEmitter {
   /** Inputs and facets whose declared type is an object model ({@code `obj}). */
   private Set<String> objectNames = Set.of();
 
+  /** Static types of the current vajram's expressions, where Keka knows them. */
+  private @Nullable ExprTypes types;
+
+  public ExprEmitter withTypes(ExprTypes types) {
+    this.types = types;
+    return this;
+  }
+
+  /**
+   * An operator whose operands Keka knows to be built-in numbers, bools or strings. Operands are
+   * read through {@code v::<T, _>} so that values and references mix freely. Integer {@code +},
+   * {@code sub} and {@code mul} fail the element on overflow ({@code break '__item}); integer
+   * {@code div} and {@code rem} are errable unless the divisor is a non-zero constant. Returns null
+   * for anything else, which keeps the plain transliteration.
+   */
+  private @Nullable String emitTypedBinary(Expr.BinaryOp b) {
+    if (types == null) {
+      return null;
+    }
+    String op = b.operator();
+    TypeRef[] operands = types.operandTypes(b);
+    if (operands[0] == null
+        || operands[1] == null
+        || !ExprTypes.sameType(operands[0], operands[1])) {
+      return null; // not fully known to Keka: keep the plain transliteration
+    }
+    TypeRef type = operands[0];
+    if (type.errable()) {
+      return null;
+    }
+    boolean comparison =
+        op.equals("<") || op.equals("<=") || op.equals(">") || op.equals(">=") || op.equals("==");
+    if (ExprTypes.isNamed(type, "string")) {
+      return comparison
+          ? emit(b.left()) + ".as_str() " + op + " " + emit(b.right()) + ".as_str()"
+          : null; // `+` on strings keeps its own lowering
+    }
+    if (!ExprTypes.isNumeric(type) && !ExprTypes.isNamed(type, "bool")) {
+      return null;
+    }
+    String rust = TypeMapper.toRustValueType(ExprTypes.plain(type));
+    String left = "crate::keka_rt::v::<" + rust + ", _>(" + emit(b.left()) + ")";
+    String right = "crate::keka_rt::v::<" + rust + ", _>(" + emit(b.right()) + ")";
+    if (ExprTypes.isInteger(type)) {
+      switch (op) {
+        case "+", "-", "*" -> {
+          String fn = op.equals("+") ? "add" : op.equals("-") ? "sub" : "mul";
+          return "match crate::keka_rt::"
+              + fn
+              + "("
+              + left
+              + ", "
+              + right
+              + ") { Ok(__v) => __v, Err(__e) => break '__item Err(__e) }";
+        }
+        case "/", "%" -> {
+          if (!ExprTypes.isNonZeroConstant(b.right())) {
+            return "crate::keka_rt::"
+                + (op.equals("/") ? "div" : "rem")
+                + "("
+                + left
+                + ", "
+                + right
+                + ")";
+          }
+        }
+        default -> {}
+      }
+    }
+    return left + " " + op + " " + right;
+  }
+
   public ExprEmitter withObjectNames(Set<String> objectNames) {
     this.objectNames = objectNames;
     return this;
@@ -132,6 +205,8 @@ public final class ExprEmitter {
       return s.javaText() + ".to_string()";
     } else if (expr instanceof Expr.IntLiteral i) {
       return i.text();
+    } else if (expr instanceof Expr.FloatLiteral f) {
+      return f.text();
     } else if (expr instanceof Expr.BoolLiteral b) {
       return Boolean.toString(b.value());
     } else if (expr instanceof Expr.Array a) {
@@ -144,16 +219,23 @@ public final class ExprEmitter {
     } else if (expr instanceof Expr.Not n) {
       return "!(" + emit(n.operand()) + ")";
     } else if (expr instanceof Expr.BinaryOp b) {
+      String typed = emitTypedBinary(b);
+      if (typed != null) {
+        return "(" + typed + ")";
+      }
       if ("+".equals(b.operator())) {
-        return emitAdditionOperand(b.left(), true, false)
+        return "("
+            + emitAdditionOperand(b.left(), true, false)
             + " + "
-            + emitAdditionOperand(b.right(), false, isStringExpression(b.left()));
+            + emitAdditionOperand(b.right(), false, isStringExpression(b.left()))
+            + ")";
       }
       if ("==".equals(b.operator()) && isObject(b.left()) && isObject(b.right())) {
         // An object is equal only to itself: compare identities, not contents.
         return "std::ptr::eq(" + emitReference(b.left()) + ", " + emitReference(b.right()) + ")";
       }
-      return emit(b.left()) + " " + b.operator() + " " + emit(b.right());
+      // Parenthesized so that the tree's grouping survives Rust's own precedence.
+      return "(" + emit(b.left()) + " " + b.operator() + " " + emit(b.right()) + ")";
     } else if (expr instanceof Expr.MethodRef m) {
       return emit(m.target()) + "::" + m.member();
     } else if (expr instanceof Expr.MemberAccess m) {

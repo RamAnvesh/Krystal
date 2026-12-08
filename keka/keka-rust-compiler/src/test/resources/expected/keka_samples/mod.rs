@@ -3,6 +3,7 @@ pub mod errors;
 pub mod friends;
 pub mod hello;
 pub mod ledger;
+pub mod math;
 pub mod models;
 pub mod products;
 pub mod weather;

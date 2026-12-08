@@ -1,0 +1,40 @@
+package keka_samples.math;
+
+// Comparisons and boolean operators: a range check. Prints whether 1 <= confidence <= 10.
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=isValidConfidence -PvajramArgs="--confidence 7"
+vajram isValidConfidence(confidence: int64)
+    out `now bool
+    permit callers `outsideProcess public {
+  { confidence ge 1 and confidence le 10 }
+}
+
+// `not` before a comparison negates it: `a not eq b` is `not (a eq b)`.
+vajram differs(a: int64, b: int64)
+    out `now bool
+    permit callers `outsideProcess public {
+  { a not eq b }
+}
+
+// Integer `mul` can overflow, which fails the element, so this vajram is errable (`now int64?).
+// Dividing by a constant other than zero cannot fail. Prints (trust * scale) / 10.
+vajram scaledWeight(trust: int64, scale: int64)
+    out `now int64?
+    permit callers `outsideProcess public {
+  { (trust mul scale) div 10 }
+}
+
+// Integer `div` by a value that may be zero is errable: `?default` handles it. Prints 0 for a zero
+// count.
+vajram safeRatio(total: int64, count: int64)
+    out `now int64
+    permit callers `outsideProcess public {
+  { (total div count)?default(0) }
+}
+
+// Float arithmetic never fails. The Brier score of a 0.75 forecast for an event that happened.
+vajram brierScore()
+    out `now float64
+    permit callers `outsideProcess public {
+  { (0.75 sub 1.0) mul (0.75 sub 1.0) }
+}

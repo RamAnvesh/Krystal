@@ -54,6 +54,17 @@ class KekaSamplesTest {
   }
 
   @Test
+  void operators() throws Exception {
+    assertThat(runVajram("isValidConfidence", "--confidence", "7")).isEqualTo("true");
+    assertThat(runVajram("isValidConfidence", "--confidence", "11")).isEqualTo("false");
+    assertThat(runVajram("differs", "--a", "1", "--b", "2")).isEqualTo("true");
+    assertThat(runVajram("scaledWeight", "--trust", "7", "--scale", "3")).isEqualTo("2");
+    assertThat(runVajram("safeRatio", "--total", "10", "--count", "0")).isEqualTo("0");
+    assertThat(runVajram("safeRatio", "--total", "10", "--count", "3")).isEqualTo("3");
+    assertThat(runVajram("brierScore")).isEqualTo("0.0625");
+  }
+
+  @Test
   void errableModelFieldsHoldNilOrAValue() throws Exception {
     assertThat(runVajram("nicknameIsNil", "--id", "a1")).isEqualTo("true");
     assertThat(runVajram("nicknameIsSet", "--id", "a1")).isEqualTo("true");

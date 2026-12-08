@@ -148,7 +148,7 @@ pub mod check_errors {
                 let _inputs = &_inputs[__i];
                 let good = Clone::clone(&good[__i]);
                 let bad = Clone::clone(&bad[__i]);
-                Ok(_arena.alloc(good.valuePresent() == bad.errorPresent()))
+                Ok(_arena.alloc((good.valuePresent() == bad.errorPresent())))
             });
         }
         __out
@@ -226,7 +226,7 @@ pub mod check_errors_in_fanout {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
                 let results = Clone::clone(&results[__i]);
-                Ok(_arena.alloc(!(results).is_empty()))
+                Ok(_arena.alloc(!(results.is_empty())))
             });
         }
         __out
@@ -253,7 +253,7 @@ pub mod check_partial_failure {
                 let mut __v = Vec::with_capacity(__n);
                 for __i in 0..__n {
                     let _inputs = &_inputs[__i];
-                    __v.push(&*_arena.alloc(vec![(*_inputs.path).clone(), (*_inputs.path).clone() + ".missing"]));
+                    __v.push(&*_arena.alloc(vec![(*_inputs.path).clone(), ((*_inputs.path).clone() + ".missing")]));
                 }
                 __v
             })
@@ -291,7 +291,7 @@ pub mod check_partial_failure {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
                 let contents = Clone::clone(&contents[__i]);
-                Ok(_arena.alloc(contents.okCount() == contents.errorCount()))
+                Ok(_arena.alloc((contents.okCount() == contents.errorCount())))
             });
         }
         __out
@@ -318,7 +318,7 @@ pub mod read_available {
                 let mut __v = Vec::with_capacity(__n);
                 for __i in 0..__n {
                     let _inputs = &_inputs[__i];
-                    __v.push(&*_arena.alloc(vec![(*_inputs.path).clone(), (*_inputs.path).clone() + ".missing"]));
+                    __v.push(&*_arena.alloc(vec![(*_inputs.path).clone(), ((*_inputs.path).clone() + ".missing")]));
                 }
                 __v
             })
@@ -412,7 +412,7 @@ pub mod check_call_pairing {
                 let mut __v = Vec::with_capacity(__n);
                 for __i in 0..__n {
                     let _inputs = &_inputs[__i];
-                    __v.push(&*_arena.alloc(vec![(*_inputs.path).clone() + ".missing", (*_inputs.path).clone()]));
+                    __v.push(&*_arena.alloc(vec![((*_inputs.path).clone() + ".missing"), (*_inputs.path).clone()]));
                 }
                 __v
             })
@@ -476,7 +476,7 @@ pub mod check_call_pairing {
                     Ok(__v) => __v,
                     Err(__e) => break '__item Err(__e),
                 };
-                Ok(_arena.alloc(calls.first().unwrap().req.path == _inputs.path))
+                Ok(_arena.alloc((calls.first().unwrap().req.path == _inputs.path)))
             });
         }
         __out
@@ -536,7 +536,7 @@ pub mod check_single_call {
                     Ok(__v) => __v,
                     Err(__e) => break '__item Err(__e),
                 };
-                Ok(_arena.alloc(call.req.input == _inputs.input))
+                Ok(_arena.alloc((call.req.input == _inputs.input)))
             });
         }
         __out

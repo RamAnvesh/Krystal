@@ -22,7 +22,12 @@ pub mod add {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc(*_inputs.a + *_inputs.b))
+                Ok(_arena.alloc(
+                    (match crate::keka_rt::add(crate::keka_rt::v::<i32, _>(_inputs.a), crate::keka_rt::v::<i32, _>(_inputs.b)) {
+                        Ok(__v) => __v,
+                        Err(__e) => break '__item Err(__e),
+                    }),
+                ))
             });
         }
         __out
@@ -49,7 +54,12 @@ pub mod multiply {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc(_inputs.a * _inputs.b))
+                Ok(_arena.alloc(
+                    (match crate::keka_rt::mul(crate::keka_rt::v::<i32, _>(_inputs.a), crate::keka_rt::v::<i32, _>(_inputs.b)) {
+                        Ok(__v) => __v,
+                        Err(__e) => break '__item Err(__e),
+                    }),
+                ))
             });
         }
         __out

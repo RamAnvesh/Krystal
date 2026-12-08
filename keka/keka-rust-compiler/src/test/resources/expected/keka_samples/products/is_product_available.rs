@@ -25,7 +25,7 @@ pub mod is_product_available {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                Ok(_arena.alloc(!(_inputs.productId).is_empty()))
+                Ok(_arena.alloc(!(_inputs.productId.is_empty())))
             });
         }
         __out

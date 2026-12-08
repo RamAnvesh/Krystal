@@ -42,6 +42,22 @@ The compiler checks the type-system and memory-model rules of the language spec 
 
 Objects are emitted without `Clone` and compared with `std::ptr::eq`. The Rust backend does not yet lower mutable borrows to `&mut` or ownership moves to by-value passing: every facet is still an arena borrow `&'a T`, so these rules are enforced by the Keka compiler, not by `rustc`.
 
+## Operators
+
+Operators are checked where Keka knows both operand types (`OperatorValidator`, using `ExprTypes`): the same type on both sides, no errable operand, operands the operator is defined for, and integer `+`/`sub`/`mul` only in an errable vajram. Operands whose types Keka cannot tell (results of native method calls) are transliterated and left to `rustc`.
+
+- Typed operands are read through `keka_rt::v::<T, _>`, so values and references mix. Strings compare through `.as_str()`.
+- Integer `+`, `sub` and `mul` lower to `keka_rt::add`/`sub`/`mul`; on overflow they `break '__item Err(...)`, failing just that element. A field computed this way holds a `Result` per input. They are not yet supported inside a dependency's resolver.
+- Integer `div` and `rem` lower to `keka_rt::div`/`rem`, which return `Result` (errable `T?`), unless the divisor is a non-zero literal.
+- Every binary operator is parenthesized in the output, so the Keka tree's grouping survives Rust's precedence.
+
+## Caller Permissions And Effects
+
+- `permit callers private | package | module | public`, or a list of vajram names. Without a clause a vajram is `package`: callable from its own package only. `private` means its own file, `module` the whole compilation unit. Checked for every dependency and delegate call.
+- `vajram*` declares an effect. An effect is inferred from a mutable input, a consumed `` `own `` input, or a dependency with an effect outside the caller (a callee that only mutates what the caller lends it does not count). A `public` vajram whose effect comes from a dependency must write `vajram*` (`EffectValidator`).
+- `` `idempotent `` is allowed only on a vajram with an effect, never with a mutable input, and not when it depends on a non-idempotent effect. `` `pure `` vajrams have no effect, call only pure vajrams (of the system vajrams, `concatStrings`), and inject only value models.
+- The Rust backend has no dedup, caching or retries yet, so effect levels are checked but do not change the generated code.
+
 ## Other Translation Rules
 
 - `T?` maps to `Result<T, VajramError>` internally and `Result<&'a T, VajramError>` at a Vajram boundary.

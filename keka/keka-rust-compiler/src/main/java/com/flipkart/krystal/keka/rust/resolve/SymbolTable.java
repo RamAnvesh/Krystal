@@ -42,7 +42,9 @@ public final class SymbolTable {
           ModelDef.VAL, builtIn(ModelDef.VAL, "MODEL"),
           ModelDef.OBJ, builtIn(ModelDef.OBJ, "MODEL"),
           ModelDef.MUST_CONSUME, builtIn(ModelDef.MUST_CONSUME, "MODEL"),
-          ModelDef.OWN, builtIn(ModelDef.OWN, "INPUT", "FACET"));
+          ModelDef.OWN, builtIn(ModelDef.OWN, "INPUT", "FACET"),
+          EffectValidator.PURE, builtIn(EffectValidator.PURE, "VAJRAM"),
+          EffectValidator.IDEMPOTENT, builtIn(EffectValidator.IDEMPOTENT, "VAJRAM"));
 
   /** A built-in marker annotation that may be written only at {@code targets}. */
   private static AnnotationDef builtIn(String name, String... targets) {
