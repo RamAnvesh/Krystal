@@ -85,8 +85,8 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
 * Parameters are written `Type name` (with an optional constant default `= value`), separated by commas; a trailing
   comma is allowed. With no parameters the parentheses are optional (a marker annotation).
 * A parameter type is a primitive, `string`, or a list of those (`[T]`).
-* Annotation arguments and defaults must be compile-time constants: literals, arrays, `+` and `*` over constants (`*`
-  binds tighter), and named constants. Calls, variables and `new` are syntax errors.
+* Annotation arguments and defaults must be compile-time constants: literals, arrays, `+` and `mul` over constants
+  (`mul` binds tighter), and named constants. Calls, variables and `new` are syntax errors.
 * `` `target(kinds = [...]) `` says where the annotation may be written: `VAJRAM`, `INPUT`, `OUTPUT`, `FACET`,
   `DEPENDENCY`, `INJECTION`, `CALLERS`, `PACKAGE`, `MODEL`, `FIELD`. Without it the annotation is allowed nowhere.
 * A use is checked against its definition at every site: unknown or repeated parameters, a missing required parameter, a
@@ -102,7 +102,7 @@ This section is the authoritative definition of the kinds of models and of how g
 
 Every model has a **kind**, which says how its values may be used:
 
-|                                              | Value model                                | `` `ref `` model                     | Must-consume model                     |
+|                                              | Value model (`` `val ``)                   | Object model (`` `obj ``)            | Must-consume model                     |
 |----------------------------------------------|--------------------------------------------|--------------------------------------|----------------------------------------|
 | Identity                                     | None                                       | Yes                                  | Yes                                    |
 | Equality (`==`)                              | By contents (an entity: by its id fields)  | The same object only                 | The same object only                   |
@@ -113,20 +113,23 @@ Every model has a **kind**, which says how its values may be used:
 | [`end`](#end-of-life)                        | Not allowed                                | Optional                             | Optional; runs only on failure paths   |
 | Consuming operations                         | None                                       | None                                 | Yes, and every value must be consumed  |
 
-* **Every model declares its kind.** It declares value or `` `ref `` (the syntax for declaring a value model is
-  undecided). There is no default: a model that declares neither is a compile error. A `` `ref `` model may also
-  declare itself [must-consume](#must-consume-types) with the `` `MustConsume `` annotation.
+* **Every model declares its kind** with an annotation: `` `val `` for a value model, `` `obj `` for an object model.
+  There is no default: a model that declares neither is a compile error. An object model may also declare itself
+  [must-consume](#must-consume-types) with the `` `MustConsume `` annotation.
 * Kinds are declared on the model, not expressed as interfaces: they say how a model's values may be used, not what
   operations they offer.
-* **Value models** are for data. **`` `ref `` models** represent resources, such as files, sockets, connections, or
+* **Value models** are for data. **Object models** represent resources, such as files, sockets, connections, or
   database snapshots. **Must-consume models** represent resources whose use must end with an explicit decision, such
   as transactions.
-* "Never deduped or cached" means that a vajram whose output contains a `` `ref `` value is never deduped or cached:
+* "Never deduped or cached" means that a vajram whose output contains an object is never deduped or cached:
   each call must produce a new value.
 * **Entities.** A value model with `` `idField `` fields is an *entity*: its equality and hash use only those fields.
   Any other value model is compared field by field. Id fields must be hashable (no floats, sets or maps) and not
-  errable.
-* **Identity and mutability are independent.** A `` `ref `` value may be held as `T` or as `*T`, like any other value.
+  errable. An object model cannot have id fields: an object is equal only to itself.
+* **A value model cannot hold an object**, in a field or inside a collection: values can be copied and sent across
+  processes, and objects cannot. An object model can hold other objects. A model that holds a must-consume value must
+  itself be must-consume.
+* **Identity and mutability are independent.** An object may be held as `T` or as `*T`, like any other value.
   An operation that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
   needs `*Socket s`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
   concurrent calls can share.
@@ -137,7 +140,7 @@ Every model has a **kind**, which says how its values may be used:
   implementations generated by model protocols (`Type#Json`, `Type#Protobuf`), and named implementations such as
   `Type#InMemory` (the syntax for declaring a named implementation is undecided).
 * **Every implementation has its model's kind.**
-    * An implementation cannot opt out of being a `` `ref `` model. (Allowing it is a
+    * An implementation cannot opt out of being an object model. (Allowing it is a
       [candidate feature](#parent-models-with-either-semantics).)
     * An implementation may opt out of being must-consume. See [Must-consume types](#implementations-that-opt-out).
     * An implementation cannot opt in to a kind its model does not have.
@@ -159,13 +162,13 @@ Every model has a **kind**, which says how its values may be used:
 
 #### Must-consume types
 
-A `` `ref `` model may be declared **must-consume** with the `` `MustConsume `` annotation. Its values are linear: on
+An object model may be declared **must-consume** with the `` `MustConsume `` annotation. Its values are linear: on
 every path that completes normally, each value must be consumed exactly once, by one of the model's consuming
 operations. A transaction is the typical example: its consuming operations are `commit` and `rollback`, so the compiler makes sure every transaction is either
 committed or rolled back.
 
 ```keka
-`ref `MustConsume
+`obj `MustConsume
 model Transaction(...)        // consuming operations: commit(`own this), rollback(`own this)
 ```
 
@@ -176,6 +179,8 @@ Only must-consume values have owners in the sense below. Every other value's mem
 
 * A consuming operation is an operation of the model whose `this` is `` `own `` (for example
   `` vajram commit(`own this) ``). Only must-consume models have consuming operations.
+* Until models can declare operations, a vajram that takes a must-consume value through an `` `own `` input is the
+  operation that consumes it: it may pass the value on, but does not have to.
 * A consuming operation ends the value, so the value's [`end`](#end-of-life) does not run afterwards. Using a value
   after it has been consumed is a compile error.
 * A consuming operation that fails still consumes the value. The model decides what state the underlying resource is
@@ -287,6 +292,9 @@ lifetimes.
 
 Every value exists only after its model's [`start`](#start) has succeeded.
 
+* `*` marks a whole value as mutable. It cannot be written on a model's field (a field is mutable exactly when the
+  value holding it is) or on a type argument (`*List<Order>`, never `List<*Order>`).
+
 * The compiler decides where a value is stored (stack or heap), and whether it is reached through a pointer. Programs
   cannot observe the difference. Controlling placement (for example with `` `local ``) is an advanced feature that
   needs extra ceremony.
@@ -366,8 +374,10 @@ of borrowing it.
   the callee's whole run, across every await in it. Data that refers to borrowed data follows the
   [scope](#scopes) rule: it may only refer outward.
 * **The call site does not say how an input is passed.** The caller writes `t`, and the compiler decides how to pass
-  it. The one exception is a mutable borrow, which is marked at the call site so that a reader can see that the
-  caller's data may change (marker syntax undecided).
+  it. The one exception is a mutable borrow, which is marked at the call site with `*`, so that a reader can see
+  that the caller's data may change: `debit(tx = *tx)`. The marker is required for an input declared `*T`, and not
+  allowed for any other input. Only a value declared `*T` can be lent this way, and never to a fanout, whose calls
+  run concurrently.
 * Two dependency calls are **concurrent** when neither depends on the other, directly or transitively, in the facet
   graph.
 * Concurrent calls may each receive an immutable borrow of the same place.
@@ -394,13 +404,13 @@ never writes a move. (Values of [must-consume](#must-consume-types) types follow
 #### Start
 
 * A model may declare a `start` vajram (syntax undecided). It establishes what every value of the model guarantees: it
-  validates, computes derived fields, and, for a `` `ref `` model, acquires the resource (connects a socket, begins a
+  validates, computes derived fields, and, for an object model, acquires the resource (connects a socket, begins a
   transaction). Only the runtime calls `start`; user code never calls it directly.
 * **`start` runs when a value is constructed** (`new`), in the block that constructs it. No value exists before its
   `start` succeeds, so no code, including the model's own operations, ever sees a value that has not been started.
   This follows C++'s "resource acquisition is initialization".
 * **Purity.** A value model's `start` must be pure: deterministic, with no global mutations. The runtime may therefore
-  run it again (for example to re-validate) or skip it (for example on `copy`). A `` `ref `` model's `start` may have
+  run it again (for example to re-validate) or skip it (for example on `copy`). An object model's `start` may have
   effects, and runs exactly once per value.
 * `start` may be soon (`~`) and may use injection. Constructing a value whose model has a soon `start` is a dependency
   call, so it can only happen in a facet declaration, not inside a resolver or `out` logic.
@@ -417,7 +427,7 @@ never writes a move. (Values of [must-consume](#must-consume-types) types follow
 
 #### End of life
 
-* A `` `ref `` model may declare an `end` vajram (syntax undecided). Value models cannot. `end` releases what the value
+* An object model may declare an `end` vajram (syntax undecided). Value models cannot. `end` releases what the value
   holds: it closes a socket, rolls back a transaction, or returns a connection to its pool.
 * **Only the runtime calls `start` and `end`.** Calling either from user code is a compile error. `end` receives its
   value as a mutable borrow. After `end` returns, the runtime ends the value's fields, in reverse declaration order.
@@ -474,7 +484,7 @@ error fails too, so nothing reads the partial data.
 
 #### Open questions
 
-* Syntax for: the call-site marker of a mutable borrow, the `` `own `` annotation's name, opting an implementation out
+* Syntax for: the `` `own `` annotation's name, opting an implementation out
   of must-consume, draining a container, the kinds a type parameter accepts, operations constrained on type
   parameters, declaring named implementations, declaring external effects, `start` and `end`, freezing, and blocks.
 * How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
@@ -519,7 +529,7 @@ model Money(int64 amountMinor; string currency = "USD";)
 * **Construction and freezing.** Constructing a value runs its model's [`start`](#start). Freezing turns a mutable
   value into an immutable one. Different ways of
   building a model are written as [makers](KEKA_DESIGN_PATTERNS.md#makers).
-* **Kinds.** Every model is a value model or a `` `ref `` model, and a `` `ref `` model may also be must-consume. A
+* **Kinds.** Every model is a value model or an object model, and an object model may also be must-consume. A
   value model with `` `idField `` fields is an entity. See [Type system](#type-system).
 * Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A `T?` field is errable like
   everywhere else: it holds a value, an error, or `nil` (absent). A field may have a constant default.
@@ -850,7 +860,7 @@ literature on object initialization, for example the *free* and *committed* obje
 * A draft's fields can be read, and a mutable draft's fields written directly. The model's operations are not
   available on a draft. Starting a draft runs `start`. Starting `*%T` consumes it; starting `%T` does not, so one
   immutable draft can be started many times.
-* A `` `ref `` model would get its identity when it starts, so its draft would be plain data that can be copied and
+* An object model would get its identity when it starts, so its draft would be plain data that can be copied and
   sent across process boundaries.
 * A started value could be turned back into a draft in place with exclusive access (*unpacking*, in the terms of the
   Boogie verification methodology), and started again afterwards.
@@ -899,34 +909,34 @@ that the compiler or the runtime can check it:
 
 ### Parent models with either semantics
 
-**Status:** candidate. Deferred to keep the first version simple: today every model declares value or `` `ref ``
+**Status:** candidate. Deferred to keep the first version simple: today every model declares `` `val `` or `` `obj ``
 semantics.
 
-* A parent model could declare *either*: its implementations may be value models or `` `ref `` models. A concrete
+* A parent model could declare *either*: its implementations may be value models or object models. A concrete
   implementation is always one or the other. Java's Project Valhalla takes this approach: `java.lang.Number` becomes
   an abstract value class so that `Integer` (a value class) and `BigInteger` (an identity class) can both extend it.
 * On an *either* type, the compiler allows only what is valid for both kinds. `copy`, sending to a remote callee, and
   persisting across `~~` are compile errors, and a vajram whose output is an *either* type is never deduped or cached.
-* `==` means "indistinguishable": equal contents for a value, the same object for a `` `ref `` value.
+* `==` means "indistinguishable": equal contents for a value, the same object for an object.
 * If [drafts](#drafts) are added, their notation must be the same for every model, so that code written against an
   *either* parent means the same thing whichever implementation it receives.
 
-**An implementation that opts out of `` `ref ``.** A related, narrower form: a `` `ref `` model whose implementation is a
-value model, for example a `Store#InMemory` value implementation of a `` `ref `` model `Store`. It is sound with
+**An implementation that opts out of being an object model.** A related, narrower form: an object model whose implementation is a
+value model, for example a `Store#InMemory` value implementation of an object model `Store`. It is sound with
 *boxing*, as in C#, where a struct used through an interface is copied into an object that has identity:
 
 * Viewed through its exact type (`Store#InMemory`), the value follows value rules: it can be copied, compared by
-  contents, deduped, cached, and sent remotely. Viewed through the model type (`Store`), it follows `` `ref `` rules.
+  contents, deduped, cached, and sent remotely. Viewed through the model type (`Store`), it follows object-model rules.
 * Using the value as the model type boxes it: from then on it has its own identity.
 * A mutable value moves when it is converted (`*Store#InMemory` to `*Store`), and must not be held anywhere else. This
   avoids C#'s pitfall, where mutating through the interface changes the boxed copy but not the original.
 * An immutable value can be boxed without moving, since neither side can change. Each conversion creates a new
   identity, so two conversions of the same value are not `==` as `Store`.
 * Turning an immutable value into a mutable one needs an explicit `copy`, as everywhere else.
-* A `Store` can never be used as a `Store#InMemory`: that would allow copying a `` `ref `` value.
+* A `Store` can never be used as a `Store#InMemory`: that would allow copying an object.
 * Value models cannot declare `end`, so a boxed value has nothing to end.
 
-Deferred because the test-double case already works without it: the fake can itself be a `` `ref `` model.
+Deferred because the test-double case already works without it: the fake can itself be an object model.
 
 ### Effect keys
 
@@ -987,7 +997,7 @@ Built-in types have this fixed set:
 
 * **Errors count as reads.** A bounded list whose append fails when full reveals its size. A write operation is either
   infallible or fails only for reasons unrelated to the contents.
-* User models and `` `ref `` models (for example a message producer) declare their own write operations under the same
+* User models and object models (for example a message producer) declare their own write operations under the same
   check.
 
 #### Sharing

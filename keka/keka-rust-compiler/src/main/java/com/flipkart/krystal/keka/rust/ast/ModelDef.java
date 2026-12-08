@@ -33,6 +33,29 @@ public record ModelDef(
     }
   }
 
+  /** Declares a value model: no identity, compared by contents, freely copied and shared. */
+  public static final String VAL = "val";
+
+  /** Declares an object model: it has identity, and represents a resource. */
+  public static final String OBJ = "obj";
+
+  /** Declares an object model whose values must be consumed exactly once (linear). */
+  public static final String MUST_CONSUME = "MustConsume";
+
+  /**
+   * On an input or local of a must-consume type: the declaration takes ownership of the value
+   * instead of borrowing it.
+   */
+  public static final String OWN = "own";
+
+  public boolean isObject() {
+    return VajramAnnotation.has(annotations, OBJ);
+  }
+
+  public boolean isMustConsume() {
+    return VajramAnnotation.has(annotations, MUST_CONSUME);
+  }
+
   public List<FieldDecl> idFields() {
     return fields.stream().filter(FieldDecl::isIdField).toList();
   }

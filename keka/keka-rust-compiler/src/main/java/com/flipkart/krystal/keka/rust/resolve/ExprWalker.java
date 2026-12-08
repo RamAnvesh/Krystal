@@ -33,7 +33,7 @@ final class ExprWalker {
     }
   }
 
-  private static void walk(DependencyInvocation invocation, Consumer<Expr> visitor) {
+  static void walk(DependencyInvocation invocation, Consumer<Expr> visitor) {
     for (DepInputResolver resolver : invocation.resolvers()) {
       if (resolver instanceof DepInputResolver.Stat stat) {
         stat.values().forEach(value -> walk(value, visitor));
@@ -47,7 +47,7 @@ final class ExprWalker {
     invocation.extraAnnotatedBlocks().forEach(block -> walk(block.block(), visitor));
   }
 
-  private static void walk(LogicBlock block, Consumer<Expr> visitor) {
+  static void walk(LogicBlock block, Consumer<Expr> visitor) {
     walk(block.statements(), block.yield() == null ? List.of() : block.yield().values(), visitor);
   }
 

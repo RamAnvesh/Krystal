@@ -20,8 +20,10 @@ final class ModelEmitter {
 
   static void emitModel(RustWriter w, ModelDef model, SymbolTable table) {
     boolean entity = model.isEntity();
-    List<String> derives = new ArrayList<>(List.of("Debug", "Clone"));
-    if (!entity) {
+    // An object has identity: it is never copied, and is equal only to itself (see ExprEmitter).
+    List<String> derives =
+        new ArrayList<>(model.isObject() ? List.of("Debug") : List.of("Debug", "Clone"));
+    if (!entity && !model.isObject()) {
       derives.add("PartialEq");
       if (ModelTraits.isEq(table, model)) {
         derives.add("Eq");

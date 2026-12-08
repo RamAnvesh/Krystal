@@ -88,6 +88,30 @@ public final class ExprEmitter {
     this.arenaFacetNames = arenaFacetNames;
   }
 
+  /** Inputs and facets whose declared type is an object model ({@code `obj}). */
+  private Set<String> objectNames = Set.of();
+
+  public ExprEmitter withObjectNames(Set<String> objectNames) {
+    this.objectNames = objectNames;
+    return this;
+  }
+
+  private boolean isObject(Expr expr) {
+    return expr instanceof Expr.VarUse use
+        && !use.errableSuffix()
+        && objectNames.contains(use.name());
+  }
+
+  /**
+   * A reference to the value: a `local` facet is an owned Rust value, everything else a {@code &T}.
+   */
+  private String emitReference(Expr expr) {
+    String emitted = emit(expr);
+    return expr instanceof Expr.VarUse use && localFacetNames.contains(use.name())
+        ? "&" + emitted
+        : emitted;
+  }
+
   /**
    * Whether a bare name is a {@code `local} facet: a plain owned Rust value freed when this
    * Vajram's {@code call} returns, rather than a {@code &'a T} borrowed out of the output arena.
@@ -124,6 +148,10 @@ public final class ExprEmitter {
         return emitAdditionOperand(b.left(), true, false)
             + " + "
             + emitAdditionOperand(b.right(), false, isStringExpression(b.left()));
+      }
+      if ("==".equals(b.operator()) && isObject(b.left()) && isObject(b.right())) {
+        // An object is equal only to itself: compare identities, not contents.
+        return "std::ptr::eq(" + emitReference(b.left()) + ", " + emitReference(b.right()) + ")";
       }
       return emit(b.left()) + " " + b.operator() + " " + emit(b.right());
     } else if (expr instanceof Expr.MethodRef m) {
@@ -199,6 +227,10 @@ public final class ExprEmitter {
           || arenaFacetNames.contains(v.name())) {
         return "(*" + name + ").clone()";
       }
+    }
+    if (value instanceof Expr.MemberAccess access && access.accessor() == Accessor.DOT) {
+      // A field read through a borrowed value: the new model needs its own copy of the field.
+      return "(" + emit(value) + ").clone()";
     }
     return emit(value);
   }

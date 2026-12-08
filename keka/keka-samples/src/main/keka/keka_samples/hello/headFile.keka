@@ -10,7 +10,7 @@ import `type local from lang.memory;
 vajram headFile(int32 numChars, string filePath)
     out string
     inject (ConsoleWriter console)
-    public (`outsideProcess  callers){
+    permit callers `outsideProcess public{
   `local string fileContent = readFileAsString(path = filePath);
 
   out ~{

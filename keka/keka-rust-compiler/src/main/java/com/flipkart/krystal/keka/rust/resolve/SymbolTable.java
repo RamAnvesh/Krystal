@@ -38,17 +38,27 @@ public final class SymbolTable {
   /** Annotations the language itself defines; they cannot be redefined by user code. */
   private static final Map<String, AnnotationDef> BUILT_IN_ANNOTATIONS =
       Map.of(
-          ModelDef.ID_FIELD,
-          new AnnotationDef(
-              ModelDef.ID_FIELD,
-              List.of(
-                  new VajramAnnotation(
-                      AnnotationValidator.TARGET_META_ANNOTATION,
-                      List.of(
-                          new VajramAnnotation.Argument(
-                              "kinds", new Expr.Array(List.of(new Expr.VarUse("FIELD", false))))))),
-              List.of(),
-              new SourceLocation("<built-in>", 1, 1)));
+          ModelDef.ID_FIELD, builtIn(ModelDef.ID_FIELD, "FIELD"),
+          ModelDef.VAL, builtIn(ModelDef.VAL, "MODEL"),
+          ModelDef.OBJ, builtIn(ModelDef.OBJ, "MODEL"),
+          ModelDef.MUST_CONSUME, builtIn(ModelDef.MUST_CONSUME, "MODEL"),
+          ModelDef.OWN, builtIn(ModelDef.OWN, "INPUT", "FACET"));
+
+  /** A built-in marker annotation that may be written only at {@code targets}. */
+  private static AnnotationDef builtIn(String name, String... targets) {
+    List<Expr> kinds =
+        java.util.Arrays.stream(targets)
+            .map(target -> (Expr) new Expr.VarUse(target, false))
+            .toList();
+    return new AnnotationDef(
+        name,
+        List.of(
+            new VajramAnnotation(
+                AnnotationValidator.TARGET_META_ANNOTATION,
+                List.of(new VajramAnnotation.Argument("kinds", new Expr.Array(kinds))))),
+        List.of(),
+        new SourceLocation("<built-in>", 1, 1));
+  }
 
   public static SymbolTable build(List<VajramFile> files, Diagnostics diagnostics) {
     return build(files, List.of(), diagnostics);

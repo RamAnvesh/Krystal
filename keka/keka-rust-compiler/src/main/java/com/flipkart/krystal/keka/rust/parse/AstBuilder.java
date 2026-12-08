@@ -403,7 +403,8 @@ public final class AstBuilder {
     String name = typeName(ctx.non_param_type());
     boolean grouperType = isBareGrouper(ctx.non_param_type());
     List<TypeRef> typeArgs = ctx.nowType().stream().map(this::toNowType).toList();
-    return new TypeRef(name, typeArgs, grouperType, ctx.ERRABLE() != null, false, false);
+    return new TypeRef(
+        name, typeArgs, grouperType, ctx.ERRABLE() != null, false, false, ctx.MUTATION() != null);
   }
 
   private TypeRef toType(TypeContext ctx) {
@@ -417,7 +418,8 @@ public final class AstBuilder {
         grouperType,
         suffix != null && suffix.ERRABLE() != null,
         suffix != null && suffix.SOON() != null,
-        suffix != null && suffix.LATER() != null);
+        suffix != null && suffix.LATER() != null,
+        ctx.MUTATION() != null);
   }
 
   /** A plain {@code #name} (this vajram's own generated type), not {@code vajram#name}. */
@@ -478,7 +480,8 @@ public final class AstBuilder {
       return new DepInputResolver.Stat(
           stat.ID().stream().map(TerminalNode::getText).toList(),
           stat.FANOUT() != null,
-          stat.expr().stream().map(this::toExpr).toList());
+          stat.resolver_value().stream().map(value -> toExpr(value.expr())).toList(),
+          stat.resolver_value().stream().map(value -> value.MUTATION() != null).toList());
     }
     var func = ctx.dep_input_resolver_func();
     return new DepInputResolver.Func(
@@ -525,7 +528,11 @@ public final class AstBuilder {
         return new Statement.Expression(toExpr(stat.expr()));
       }
       return new Statement.Assign(
-          InputDecl.of(toType(decl.type()), decl.ID().getText()), toExpr(stat.expr()));
+          new InputDecl(
+              decl.annotation().stream().map(this::toVajramAnnotation).toList(),
+              toType(decl.type()),
+              decl.ID().getText()),
+          toExpr(stat.expr()));
     }
     return new Statement.Throw(toExpr(ctx.throw_stat().expr()));
   }
@@ -660,10 +667,10 @@ public final class AstBuilder {
       diagnostics.error(loc(ctx), "Unrecognized unary/postfix expression: " + ctx.getText());
       return target;
     }
-    // childExprs == 2: binary '+', '*' or '=='
+    // childExprs == 2: binary '+', 'mul' or 'eq'
     Expr left = toExpr(ctx.expr(0));
     Expr right = toExpr(ctx.expr(1));
-    String op = ctx.PLUS() != null ? "+" : ctx.MULTIPLY() != null ? "*" : "==";
+    String op = ctx.PLUS() != null ? "+" : ctx.MUL() != null ? "*" : "==";
     return new Expr.BinaryOp(left, op, right);
   }
 

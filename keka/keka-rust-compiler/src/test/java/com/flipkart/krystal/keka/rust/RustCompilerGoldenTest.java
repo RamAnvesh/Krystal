@@ -937,7 +937,7 @@ class RustCompilerGoldenTest {
                 Path.of("defs.keka"),
                 """
                 package test;
-                `target(kinds = [VAJRAM]) `type table(string name, bool indexed = false, [int32] sizes = [1, 2 * 3],)
+                `target(kinds = [VAJRAM]) `type table(string name, bool indexed = false, [int32] sizes = [1, 2 mul 3],)
                 `type marker()
                 `type flag
                 vajram v() out `now void { { } }
@@ -980,7 +980,7 @@ class RustCompilerGoldenTest {
     record Case(String use, String expectedError) {}
     for (Case testCase :
         List.of(
-            new Case("`table(name = \"a\" + \"b\", sizes = [2 * 3, 4])", null),
+            new Case("`table(name = \"a\" + \"b\", sizes = [2 mul 3, 4])", null),
             new Case("`table(name = \"a\", indexed = true)", null),
             new Case("`table(indexed = true)", "missing required parameter 'name'"),
             new Case("`table(name = \"a\", color = \"red\")", "has no parameter 'color'"),
@@ -992,7 +992,7 @@ class RustCompilerGoldenTest {
                 "`table(name = \"a\", sizes = [3000000000])",
                 "must be a constant of type '[int32]'"),
             new Case("`table(name = SOME_NAME)", "must be a constant of type 'string'"),
-            new Case("`table(name = \"a\" * 2)", "operands it does not support"),
+            new Case("`table(name = \"a\" mul 2)", "operands it does not support"),
             new Case("`column(name = \"a\")", "cannot be applied to a vajram"),
             new Case("`untargeted()", "allowed nowhere"),
             new Case("`unknownBuiltin(anything = 1)", null))) {
@@ -1084,7 +1084,7 @@ class RustCompilerGoldenTest {
                 model Money(int64 amountMinor; string currency = "USD";)
                 model Account(
                   `idField string id;
-                  `range(min = 0) int32 tier = 1 * 2;
+                  `range(min = 0) int32 tier = 1 mul 2;
                   string? nickname;
                   List<Money> history
                 )
@@ -1122,33 +1122,41 @@ class RustCompilerGoldenTest {
   @Test
   void validatesModels() {
     record Case(String source, String expectedError) {}
-    String money = "model Money(int64 amountMinor; string currency = \"USD\")\n";
+    String money = "`val model Money(int64 amountMinor; string currency = \"USD\")\n";
     String vajram = "vajram v() out `now void { { } }\n";
     for (Case testCase :
         List.of(
             new Case(
                 money
-                    + "model Account(`idField string id; Money balance; string? nick; List<Money> hist; Map<string, Money> m; int32 t = 1 + 2; float64 f = 3)\n"
+                    + "`val model Account(`idField string id; Money balance; string? nick; List<Money> hist; Map<string, Money> m; int32 t = 1 + 2; float64 f = 3)\n"
                     + vajram,
                 null),
-            new Case("model A(string x; string x)\n" + vajram, "declares field 'x' more than once"),
-            new Case("model A(Foo x)\n" + vajram, "Unknown type 'Foo'"),
-            new Case("model A(#req x)\n" + vajram, "cannot be a generated type"),
-            new Case("model A(List<string, string> x)\n" + vajram, "takes 1 type argument"),
-            new Case("model A(string<int32> x)\n" + vajram, "takes no type arguments"),
-            new Case("model A(int32 x = \"s\")\n" + vajram, "must be a constant of type 'int32'"),
             new Case(
-                money + "model A(Money m = 5)\n" + vajram, "defaults are limited to primitives"),
-            new Case("model A(B b)\nmodel B(A a)\n" + vajram, "contains itself (A -> B -> A)"),
-            new Case("model A(A? self)\n" + vajram, "contains itself (A -> A)"),
-            new Case("model A(List<A> children)\n" + vajram, null),
-            new Case("model A(`idField float64 id)\n" + vajram, "must be hashable"),
-            new Case("model A(`idField string? id)\n" + vajram, "cannot be errable"),
-            new Case("model A(`idField Map<string, string> id)\n" + vajram, "must be hashable"),
-            new Case("model A(Map<float64, string> m)\n" + vajram, "must be hashable"),
-            new Case("model A(string x)\nmodel A(string y)\n" + vajram, "Duplicate model name 'A'"),
-            new Case("model v(string x)\n" + vajram, "clashes with the model of the same name"),
-            new Case("`idField model A(string x)\n" + vajram, "cannot be applied to a model"),
+                "`val model A(string x; string x)\n" + vajram, "declares field 'x' more than once"),
+            new Case("`val model A(Foo x)\n" + vajram, "Unknown type 'Foo'"),
+            new Case("`val model A(#req x)\n" + vajram, "cannot be a generated type"),
+            new Case("`val model A(List<string, string> x)\n" + vajram, "takes 1 type argument"),
+            new Case("`val model A(string<int32> x)\n" + vajram, "takes no type arguments"),
+            new Case(
+                "`val model A(int32 x = \"s\")\n" + vajram, "must be a constant of type 'int32'"),
+            new Case(
+                money + "`val model A(Money m = 5)\n" + vajram,
+                "defaults are limited to primitives"),
+            new Case(
+                "`val model A(B b)\n`val model B(A a)\n" + vajram, "contains itself (A -> B -> A)"),
+            new Case("`val model A(A? self)\n" + vajram, "contains itself (A -> A)"),
+            new Case("`val model A(List<A> children)\n" + vajram, null),
+            new Case("`val model A(`idField float64 id)\n" + vajram, "must be hashable"),
+            new Case("`val model A(`idField string? id)\n" + vajram, "cannot be errable"),
+            new Case(
+                "`val model A(`idField Map<string, string> id)\n" + vajram, "must be hashable"),
+            new Case("`val model A(Map<float64, string> m)\n" + vajram, "must be hashable"),
+            new Case(
+                "`val model A(string x)\n`val model A(string y)\n" + vajram,
+                "Duplicate model name 'A'"),
+            new Case(
+                "`val model v(string x)\n" + vajram, "clashes with the model of the same name"),
+            new Case("`idField `val model A(string x)\n" + vajram, "cannot be applied to a model"),
             new Case("`type idField()\n" + vajram, "built into the language"),
             new Case(
                 "vajram w(`idField string a) out `now void { { } }\n",
@@ -1175,7 +1183,7 @@ class RustCompilerGoldenTest {
                 money + "vajram w() out `now void { Money m = new Money(); { } }\n",
                 "Field 'amountMinor' of model 'Money' has no default"),
             new Case(
-                "model D(int32 a = 1; string b = \"x\")\nvajram w() out `now void { D d = new D(); { } }\n",
+                "`val model D(int32 a = 1; string b = \"x\")\nvajram w() out `now void { D d = new D(); { } }\n",
                 null),
             new Case(
                 "vajram w() out `now void { Nope n = new Nope(a = 1); { } }\n",
@@ -1189,6 +1197,157 @@ class RustCompilerGoldenTest {
             .contains(testCase.expectedError());
       }
     }
+  }
+
+  @Test
+  void validatesKindsAndOwnership() {
+    record Case(String source, String expectedError) {}
+    String tx =
+        "`obj `MustConsume model Tx(string id)\n"
+            + "vajram begin() out `now Tx { { new Tx(id = \"t\") } }\n"
+            + "vajram work(*Tx tx) out `now string { { tx.id } }\n"
+            + "vajram peek(Tx tx) out `now string { { tx.id } }\n"
+            + "vajram commit(`own Tx tx, string after) out `now string { { after } }\n";
+    String list =
+        "`val model Item(string name)\n"
+            + "vajram fill(*List<Item> items) out `now string { { \"ok\" } }\n"
+            + "vajram read(List<Item> items) out `now string { { \"ok\" } }\n";
+    for (Case testCase :
+        List.of(
+            // Kinds.
+            new Case("model A(string x)\n", "must declare its kind"),
+            new Case("`val `obj model A(string x)\n", "declares both `val and `obj"),
+            new Case("`val `MustConsume model A(string x)\n", "only an object model can be"),
+            new Case("`obj model A(`idField string id)\n", "cannot have `idField fields"),
+            new Case(
+                "`obj model S(string x)\n`val model V(S s)\n",
+                "Value model 'V' cannot hold an object"),
+            new Case(
+                "`obj model S(string x)\n`val model V(List<S> s)\n",
+                "Value model 'V' cannot hold an object"),
+            new Case("`obj model S(string x)\n`obj model H(S s)\n", null),
+            new Case(
+                "`obj `MustConsume model T(string x)\n`obj model H(T t)\n",
+                "so it must be `MustConsume too"),
+            new Case(
+                "`obj `MustConsume model T(string x)\n`obj model H(List<T> t)\n",
+                "containers of must-consume values are not supported yet"),
+            new Case("`val model A(*string x)\n", "cannot be marked '*'"),
+            new Case(
+                "`val model A(string x)\nvajram v(List<*A> a) out `now void { { } }\n",
+                "A type argument of input 'a' cannot be marked '*'"),
+            new Case(
+                "`obj model S(string x)\n"
+                    + "vajram v(S s) out `now string permit callers `outsideProcess public { { \"x\" } }\n",
+                "objects cannot cross a process boundary"),
+            new Case(
+                "`val model A(string x)\nvajram v(`own A a) out `now void { { } }\n",
+                "`own on input 'a' has no effect"),
+            new Case("`val `own model A(string x)\n", "cannot be applied to a model"),
+            // Mutable borrows.
+            new Case(
+                list
+                    + "vajram v() out `now string { *List<Item> items = []; string r = fill(items = *items); { r } }\n",
+                null),
+            new Case(
+                list
+                    + "vajram v() out `now string { *List<Item> items = []; string r = fill(items = items); { r } }\n",
+                "write '*items' at the call site"),
+            new Case(
+                list
+                    + "vajram v() out `now string { List<Item> items = []; string r = fill(items = *items); { r } }\n",
+                "'items' is not mutable"),
+            new Case(
+                list
+                    + "vajram v() out `now string { *List<Item> items = []; string r = read(items = *items); { r } }\n",
+                "is not declared '*List'"),
+            new Case(
+                list
+                    + "vajram v() out `now string { *List<Item> items = []; string a = fill(items = *items); string b = read(items = items); { a } }\n",
+                "and the two can run concurrently"),
+            new Case(
+                list
+                    + "vajram v() out `now string { *List<Item> items = []; string a = fill(items = *items); string b = read(items = items; after = a); { b } }\n",
+                null),
+            // Must-consume values.
+            new Case(
+                tx
+                    + "vajram v() out `now string { *Tx t = begin(); string w = work(tx = *t); string c = commit(tx = t; after = w); { c } }\n",
+                null),
+            new Case(
+                tx
+                    + "vajram v() out `now string { Tx t = begin(); string p = peek(tx = t); { p } }\n",
+                "is never consumed"),
+            new Case(
+                tx
+                    + "vajram v() out `now string { Tx t = begin(); string a = commit(tx = t; after = \"x\"); string b = commit(tx = t; after = a); { b } }\n",
+                "is consumed more than once"),
+            new Case(
+                tx
+                    + "vajram v() out `now string { *Tx t = begin(); string w = work(tx = *t); string c = commit(tx = t; after = \"x\"); { c } }\n",
+                "every use must complete before the value is consumed"),
+            new Case(
+                tx
+                    + "vajram v() out `now string { Tx t = begin(); string c = commit(tx = t; after = \"x\"); { t.id } }\n",
+                "every use must complete before the value is consumed"),
+            new Case(
+                tx
+                    + "vajram v(Tx t) out `now string { string c = commit(tx = t; after = \"x\"); { c } }\n",
+                "'t' is borrowed, so it cannot be consumed"),
+            new Case(tx + "vajram v(`own Tx t) out `now string { { \"done\" } }\n", null),
+            new Case(tx + "vajram v() out `now Tx { Tx t = begin(); { t } }\n", null),
+            new Case(
+                tx + "vajram v() out `now string { Tx t = begin(); Tx alias = t; { \"x\" } }\n",
+                "'t' (Tx) is never consumed"),
+            new Case(
+                tx
+                    + "vajram v() out `now string { Tx t = begin(); `own Tx mine = t; string c = commit(tx = mine; after = \"x\"); { c } }\n",
+                null))) {
+      var diagnostics = diagnoseSource("package test;\n" + testCase.source());
+      if (testCase.expectedError() == null) {
+        assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
+      } else {
+        assertThat(diagnostics.all().toString())
+            .as(testCase.source())
+            .contains(testCase.expectedError());
+      }
+    }
+  }
+
+  @Test
+  void parsesMutabilityAndBorrowMarkers() {
+    var diagnostics = new com.flipkart.krystal.keka.rust.diag.Diagnostics();
+    var parsed =
+        new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
+            .buildSource(
+                Path.of("borrows.keka"),
+                """
+                package test;
+                vajram fill(*List<string> items, `own Tx tx) out `now *List<string> {
+                  *List<string> copy = [];
+                  string r = other(items = *copy; plain = copy);
+                  { `own Tx mine = tx; copy }
+                }
+                """);
+    assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
+    var vajram = parsed.vajrams().get(0).vajram();
+    assertThat(vajram.inputs().get(0).type().mutable()).isTrue();
+    assertThat(vajram.inputs().get(1).type().mutable()).isFalse();
+    assertThat(vajram.inputs().get(1).annotations())
+        .extracting(a -> a.name())
+        .containsExactly("own");
+    assertThat(vajram.outputType().mutable()).isTrue();
+    var dependency = (com.flipkart.krystal.keka.rust.ast.Dependency) vajram.computedFacets().get(1);
+    var stats =
+        dependency.invocation().resolvers().stream()
+            .map(r -> (com.flipkart.krystal.keka.rust.ast.DepInputResolver.Stat) r)
+            .toList();
+    assertThat(stats.get(0).isMutableBorrow(0)).isTrue();
+    assertThat(stats.get(1).isMutableBorrow(0)).isFalse();
+    var output = (com.flipkart.krystal.keka.rust.ast.OutputBlock.Logic) vajram.outputBlock();
+    var local =
+        (com.flipkart.krystal.keka.rust.ast.Statement.Assign) output.body().statements().get(0);
+    assertThat(local.decl().annotations()).extracting(a -> a.name()).containsExactly("own");
   }
 
   private static String fill(String template, java.util.Map<String, String> values) {

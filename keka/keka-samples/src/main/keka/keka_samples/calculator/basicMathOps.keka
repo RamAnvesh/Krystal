@@ -7,5 +7,5 @@ vajram add(int32 a, int32 b) out int32
 
 vajram multiply(int32 a, int32 b) out int32
   permit callers `outsideProcess public {~{
-    yield a * b;
+    yield a mul b;
 }}

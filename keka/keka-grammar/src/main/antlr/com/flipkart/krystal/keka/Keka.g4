@@ -16,9 +16,11 @@ vajram_def : annotation* VAJRAM ID inputs_decl output_decl injection_decl? permi
 
 type_def : annotation_def;
 
-// A model: all data is a model. A model with `idField fields is an entity (equality and hash use only
-// those fields); otherwise it is a value. Fields are separated by `;` (a trailing `;` is allowed), may
-// carry annotations and a constant default, and may be errable (`T?`: a value, an error or nil).
+// A model: all data is a model. Every model declares its kind with an annotation: `val (a value
+// model) or `obj (an object model, which has identity); an object model may also be `MustConsume.
+// A value model with `idField fields is an entity (equality and hash use only those fields). Fields
+// are separated by `;` (a trailing `;` is allowed), may carry annotations and a constant default,
+// and may be errable (`T?`: a value, an error or nil).
 model_def: annotation* MODEL ID LPAREN model_field_list? RPAREN;
 
 model_field_list: model_field (SEMI model_field)* SEMI?;
@@ -86,10 +88,10 @@ annotation_param_list : '(' ((annotation_arg COMMA)* annotation_arg COMMA?)? ')'
 annotation_arg: ID ASSIGN annotation_value;
 
 // Annotation arguments and parameter defaults must be compile-time constants, since compiler plugins
-// read them before anything runs: literals, arrays, `+`/`*` over constants, and named constants
-// (enum constants, type references). No variables, calls or `new`. `*` binds tighter than `+`.
+// read them before anything runs: literals, arrays, `+`/`mul` over constants, and named constants
+// (enum constants, type references). No variables, calls or `new`. `mul` binds tighter than `+`.
 annotation_value
-    : annotation_value MULTIPLY annotation_value
+    : annotation_value MUL annotation_value
     | annotation_value PLUS annotation_value
     | annotation_value_atom
     ;
@@ -109,14 +111,16 @@ permissions: PERMIT callers?;
 
 callers: CALLERS (annotation* ID (COMMA annotation* ID)* | (annotation* PUBLIC));
 
+// A leading `*` makes the declared value mutable (recursively): `*T x` on an input is a mutable
+// borrow, and on a facet or local a mutable value.
 nowType
-    : non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? ERRABLE?
-    | '[' nowType ']'
+    : MUTATION? non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? ERRABLE?
+    | MUTATION? '[' nowType ']'
     ;
 
 type
-    : non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? completion_suffix?
-    | '[' type ']'
+    : MUTATION? non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? completion_suffix?
+    | MUTATION? '[' type ']'
     ;
 
 input_type: nowType;
@@ -140,7 +144,12 @@ non_param_type: ID grouper?
 
 dep_input_resolver: dep_input_resolver_stat | dep_input_resolver_func;
 
-dep_input_resolver_stat: (ID COMMA)* ID ASSIGN FANOUT? (expr COMMA)* expr;
+dep_input_resolver_stat: (ID COMMA)* ID ASSIGN FANOUT? (resolver_value COMMA)* resolver_value;
+
+// `*x` lends `x` to the dependency as a mutable borrow; the marker makes the possible change visible
+// at the call site. Without it, the value is passed as an immutable borrow (or moved, for an `own
+// input of a must-consume type).
+resolver_value: MUTATION? expr;
 dep_input_resolver_func: (ID COMMA)* ID ASSIGN FANOUT? '{' statement* yield_statement '}';
 
 yield_statement: (YIELD (expr COMMA)* expr SEMI | (expr COMMA)* expr);
@@ -154,7 +163,7 @@ throw_stat: THROW expr SEMI;
 assign_stat: (local_declaration ASSIGN)? expr SEMI;
 
 // A local variable may carry a completion marker (e.g. `Map<K, V>~ x`), unlike an input.
-local_declaration: type ID;
+local_declaration: annotation* type ID;
 
 expr: var_use
     | STRING_LITERAL
@@ -162,7 +171,7 @@ expr: var_use
     | bool
     | NOT expr
     | expr PLUS expr
-    | expr MULTIPLY expr
+    | expr MUL expr
     | expr IS_EQ expr
     | func_chain
     | expr accessor func_chain
@@ -195,7 +204,8 @@ param_list : '(' ((expr COMMA)* expr COMMA?)? ')' ;
 NOT : 'not' ;
 ASSIGN : '=' ;
 PLUS : '+';
-MULTIPLY : '*';
+// `*` marks mutability (`*T x`, and `*x` to lend a mutable borrow); multiplication is `mul`.
+MUTATION : '*';
 COMMA : ',' ;
 SEMI : ';' ;
 LPAREN : '(' ;
@@ -205,6 +215,7 @@ RCURLY : '}' ;
 HASH : '#' ;
 
 IS_EQ : 'eq' ;
+MUL : 'mul' ;
 VAJRAM : 'vajram' ;
 TYPE : 'type' ;
 MODEL : 'model' ;

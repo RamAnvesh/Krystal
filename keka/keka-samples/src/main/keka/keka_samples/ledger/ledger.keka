@@ -1,0 +1,58 @@
+package keka_samples.ledger;
+
+// An object model: it has identity. It is never copied, and is equal only to itself.
+`obj
+model Session(string user)
+
+// A must-consume object model: every transaction must be consumed exactly once.
+`obj `MustConsume
+model Transaction(string id; string account)
+
+// A value model: compared by its contents.
+`val
+model Receipt(string transactionId; string account)
+
+// Two sessions for the same user are still two different objects. Prints false.
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=sameSession -PvajramArgs="--user ram"
+vajram sameSession(string user)
+    out bool
+    permit callers `outsideProcess public {
+  Session first = new Session(user = user);
+  Session second = new Session(user = user);
+
+  ~{
+    yield first eq second;
+  }
+}
+
+// Returning a transaction transfers ownership of it to the caller.
+vajram begin(string account) out `now Transaction {
+  { new Transaction(id = "tx-1"; account = account) }
+}
+
+// Works inside the caller's transaction, which it receives as a mutable borrow (`*T`).
+vajram debit(*Transaction tx, int64 amountMinor) out `now string {
+  { tx.account }
+}
+
+// Takes the transaction over with `own: this is the operation that consumes it.
+vajram commit(`own Transaction tx, string debited) out `now Receipt {
+  { new Receipt(transactionId = tx.id; account = debited) }
+}
+
+// The compiler checks that `tx` is consumed exactly once, after every other use of it: `commit`
+// depends on `debited`, so it runs after `debit` has finished with its borrow. Prints the account.
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=transfer -PvajramArgs="--account acc-1"
+vajram transfer(string account)
+    out string
+    permit callers `outsideProcess public {
+  *Transaction tx = begin(account = account);
+  string debited = debit(tx = *tx; amountMinor = 150);
+  Receipt receipt = commit(tx = tx; debited = debited);
+
+  ~{
+    yield receipt.account;
+  }
+}

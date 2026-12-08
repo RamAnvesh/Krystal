@@ -1,7 +1,7 @@
 package com.flipkart.krystal.keka.samples.simd;
 
 vajram computeValue(float a, float b) out `now float {{
-    a*a + b*b * (-1.0)
+    a mul a + b mul b mul (-1.0)
 }}
 
 vajram computeForArray([float] a, [float] b) out `now [float]{
@@ -13,7 +13,7 @@ vajram computeForArray([float] a, [float] b) out `now [float]{
 }
 
 vajram computeValue(float a, float b) out `now float{
-  out a*a + b*b * (-1.0);
+  out a mul a + b mul b mul (-1.0);
 }
 
 // Invoked by the language runtime when two numbers are multiplied

@@ -32,6 +32,16 @@ Each Vajram call is given a caller-supplied bump arena (`&'a keka_rt::Arena`, ba
 
 Because nothing survives a Vajram's own execution except what's written into the arena the caller passed in, memory allocated within a Vajram (other than its output) is reclaimed once that arena — or the throwaway scratch arena backing a `` `local `` value — goes out of scope. Dependency-injection singletons (`AppContext`, `Injector`, `Provider`) are the one deliberate exception: they are still `Rc`-based internally and threaded by plain reference (`&AppContext<I>`), since they are process-lifetime, not call-lifetime, state.
 
+## Kinds, Borrows And Must-Consume Values
+
+The compiler checks the type-system and memory-model rules of the language spec (`KindValidator`, `OwnershipValidator`):
+
+- Every model declares `` `val `` (a value model) or `` `obj `` (an object model, which has identity); an object model may also be `` `MustConsume ``. A value model cannot hold an object, and an object model cannot have `` `idField `` fields. An `` `outsideProcess `` vajram cannot take or return an object.
+- `*T` declares a mutable value; on an input it is a mutable borrow. A caller lends one with `x = *name`, only to an input declared `*T`, and only of a value declared `*T`. Nothing else may use that value concurrently with the call, in the facet graph.
+- `` `own `` (only on must-consume types) makes an input or local take a value over. Every must-consume value a vajram owns must be consumed exactly once - passed to an `` `own `` input, put into a model, or returned - after every other use of it. A vajram that takes a value with `` `own `` is the operation that consumes it.
+
+Objects are emitted without `Clone` and compared with `std::ptr::eq`. The Rust backend does not yet lower mutable borrows to `&mut` or ownership moves to by-value passing: every facet is still an arena borrow `&'a T`, so these rules are enforced by the Keka compiler, not by `rustc`.
+
 ## Other Translation Rules
 
 - `T?` maps to `Result<T, VajramError>` internally and `Result<&'a T, VajramError>` at a Vajram boundary.

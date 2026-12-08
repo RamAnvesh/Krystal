@@ -44,6 +44,16 @@ class KekaSamplesTest {
   }
 
   @Test
+  void objectsAreEqualOnlyToThemselves() throws Exception {
+    assertThat(runVajram("sameSession", "--user", "ram")).isEqualTo("false");
+  }
+
+  @Test
+  void mustConsumeValueIsBorrowedThenConsumed() throws Exception {
+    assertThat(runVajram("transfer", "--account", "acc-1")).isEqualTo("acc-1");
+  }
+
+  @Test
   void errableModelFieldsHoldNilOrAValue() throws Exception {
     assertThat(runVajram("nicknameIsNil", "--id", "a1")).isEqualTo("true");
     assertThat(runVajram("nicknameIsSet", "--id", "a1")).isEqualTo("true");

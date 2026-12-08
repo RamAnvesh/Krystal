@@ -38,6 +38,8 @@ public final class Resolver {
       List<VajramFile> files, SymbolTable table, Diagnostics diagnostics, Target target) {
     AnnotationValidator.validate(files, table, diagnostics);
     ModelValidator.validate(files, table, diagnostics);
+    KindValidator.validate(files, table, diagnostics);
+    OwnershipValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
       VajramDef vajram = file.vajram();
       Map<String, Boolean> facetFanout = new HashMap<>();

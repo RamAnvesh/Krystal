@@ -1022,6 +1022,52 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "sameSession" => {
+            for _input in _inputs.keys() {
+                if !["user"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for sameSession", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::ledger::ledger::same_session::call(
+                    vec![keka_samples::ledger::ledger::same_session::SameSessionInputs {
+                        user: _arena.alloc(
+                            _inputs
+                                .get("user")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input user was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input user for sameSession");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
         "sayHelloToFriends" => {
             for _input in _inputs.keys() {
                 if !["userId"].contains(&_input.as_str()) {
@@ -1046,6 +1092,52 @@ fn main() {
                                 })
                                 .unwrap_or_else(|| {
                                     eprintln!("missing input userId for sayHelloToFriends");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
+        "transfer" => {
+            for _input in _inputs.keys() {
+                if !["account"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for transfer", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::ledger::ledger::transfer::call(
+                    vec![keka_samples::ledger::ledger::transfer::TransferInputs {
+                        account: _arena.alloc(
+                            _inputs
+                                .get("account")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input account was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input account for transfer");
                                     std::process::exit(2)
                                 })
                                 .to_owned(),

@@ -164,13 +164,14 @@ public final class RustEmitter {
     propagating = computePropagating(vajram, facetNames);
     ExprEmitter exprs =
         new ExprEmitter(
-            inputNames,
-            injectionNames,
-            boundaryTypeNames,
-            localFacetNames,
-            stringFacetNames,
-            symbolTable,
-            arenaFacetNames);
+                inputNames,
+                injectionNames,
+                boundaryTypeNames,
+                localFacetNames,
+                stringFacetNames,
+                symbolTable,
+                arenaFacetNames)
+            .withObjectNames(objectNames(vajram));
 
     boolean inputsHaveLifetime = !vajram.inputs().isEmpty();
     emitInputsStruct(w, vajram, typeName, inputsHaveLifetime);
@@ -216,6 +217,25 @@ public final class RustEmitter {
     }
     emitBody(w, vajram, exprs, completion, facetNames, localFacetNames, elemType);
     w.closeBlock();
+  }
+
+  /** Inputs and facets whose declared type is an object model ({@code `obj}). */
+  private Set<String> objectNames(VajramDef vajram) {
+    Set<String> result = new LinkedHashSet<>();
+    vajram.inputs().stream()
+        .filter(input -> isObjectType(input.type()))
+        .forEach(input -> result.add(input.name()));
+    for (ComputedFacet facet : vajram.computedFacets()) {
+      if (isObjectType(declaredType(facet)) && !isFanoutDependency(facet)) {
+        result.add(facetName(facet));
+      }
+    }
+    return result;
+  }
+
+  private boolean isObjectType(TypeRef type) {
+    var model = symbolTable.model(type.name());
+    return model != null && model.isObject() && !type.errable();
   }
 
   /**
