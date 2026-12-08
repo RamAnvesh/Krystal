@@ -8,14 +8,14 @@ import vajram round from lang.math;
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=isValidConfidence -PvajramArgs="--confidence 7"
 vajram isValidConfidence(confidence: int64)
-    out `now bool
+    out bool
     permit callers `outsideProcess public {
   { confidence ge 1 and confidence le 10 }
 }
 
 // `not` before a comparison negates it: `a not eq b` is `not (a eq b)`.
 vajram differs(a: int64, b: int64)
-    out `now bool
+    out bool
     permit callers `outsideProcess public {
   { a not eq b }
 }
@@ -23,7 +23,7 @@ vajram differs(a: int64, b: int64)
 // Integer `mul` can overflow, which fails the element, so this vajram is errable (`now int64?).
 // Dividing by a constant other than zero cannot fail. Prints (trust * scale) / 10.
 vajram scaledWeight(trust: int64, scale: int64)
-    out `now int64?
+    out int64?
     permit callers `outsideProcess public {
   { (trust mul scale) div 10 }
 }
@@ -31,14 +31,14 @@ vajram scaledWeight(trust: int64, scale: int64)
 // Integer `div` by a value that may be zero is errable: `?default` handles it. Prints 0 for a zero
 // count.
 vajram safeRatio(total: int64, count: int64)
-    out `now int64
+    out int64
     permit callers `outsideProcess public {
   { (total div count)?default(0) }
 }
 
 // Float arithmetic never fails. The Brier score of a 0.75 forecast for an event that happened.
 vajram brierScore()
-    out `now float64
+    out float64
     permit callers `outsideProcess public {
   { (0.75 sub 1.0) mul (0.75 sub 1.0) }
 }
@@ -46,21 +46,21 @@ vajram brierScore()
 // Logic blocks call `now vajrams like functions. The built-in `max` and `round` bind their inputs by
 // position. Prints max(1, round(trustProduct / 10)).
 vajram circleWeight(trustProduct: float64)
-    out `now int64
+    out int64
     permit callers `outsideProcess public {
   { max(1, round(trustProduct div 10.0)) }
 }
 
 // A vajram that binds its inputs by position, so callers write clampRating(x).
 `pure `bindInputsBy(POS)
-vajram clampRating(rating: int64) out `now int64 {
+vajram clampRating(rating: int64) out int64 {
   { max(0, min(rating, 10)) }
 }
 
 // Calls `clampRating` by position and `isValidConfidence` by name, its default. Prints whether the
 // clamped rating is a valid confidence.
 vajram clampedIsValid(rating: int64)
-    out `now bool
+    out bool
     permit callers `outsideProcess public {
   { isValidConfidence(confidence = clampRating(rating)) }
 }

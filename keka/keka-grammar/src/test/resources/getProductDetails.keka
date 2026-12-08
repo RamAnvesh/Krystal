@@ -2,7 +2,7 @@ package com.flipkart.krystal.keka.samples.products;
 
 vajram getProductDetails
   (`batched productId: string)
-  out ProductDetails
+  out ProductDetails~
   inject (productDB: ProductDB){
 
   out ~{

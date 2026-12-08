@@ -1,7 +1,7 @@
 package keka_samples.products;
 
 vajram getAvailableProductDetails(productId: string)
-    out string {
+    out string~ {
 
   isAvailable: bool = isProductAvailable(productId = productId);
 

@@ -1,6 +1,6 @@
 package com.flipkart.krystal.keka.samples;
 
-vajram errabilityDemo() out `now void {
+vajram errabilityDemo() out void {
 
   // this dependency might fail
   errableFacet: string? = tryGetString();

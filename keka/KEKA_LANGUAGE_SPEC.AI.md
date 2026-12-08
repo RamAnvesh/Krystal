@@ -99,7 +99,7 @@ Every declaration is written name first, `name: Type`: vajram inputs, injections
 annotation parameters.
 
 ```keka
-vajram greetFriends(`batched userId: string, limit: int32) out string inject (console: ConsoleWriter) {
+vajram greetFriends(`batched userId: string, limit: int32) out string~ inject (console: ConsoleWriter) {
   friendIds: string... = ...getFriendIds(userId = userId);
   `local greeting: string = makeGreeting(userId = userId);
   out { ... }
@@ -111,7 +111,7 @@ model Account(`idField id: string; owner: string; tier: int32 = 1)
 * **Annotations before the name apply to the declaration**: `` `batched userId: string ``, `` `own tx: Transaction ``,
   `` `local greeting: string ``. Annotations written after the colon would apply to the type; none exist yet.
 * A fanout facet's `...` follows its type: `paths: string... = [a, b]`.
-* A vajram's output type follows `out`, as before: `out string`, `` out `now int64 ``.
+* A vajram's output type follows `out`, as before: `out string`, `out int64~`.
 * Every declaration states its type. Leaving it out where it can be inferred is a
   [candidate feature](#optional-types).
 
@@ -227,11 +227,11 @@ position; the only marker is `` `own `` (name undecided):
   it does not own, and borrows of it last only for a call. So no reference to it can outlive its consumption.
 
 ```keka
-vajram begin() out *Transaction { ... }                          // transfers ownership to the caller
-vajram debit(tx: *Transaction, ...) out void { ... }              // borrows: works inside the transaction
-vajram finish(`own tx: Transaction, ok: bool) out void { ... }     // takes it over: must commit or roll back
+vajram begin() out *Transaction~ { ... }                          // transfers ownership to the caller
+vajram debit(tx: *Transaction, ...) out void~ { ... }              // borrows: works inside the transaction
+vajram finish(`own tx: Transaction, ok: bool) out void~ { ... }     // takes it over: must commit or roll back
 
-vajram transfer(...) out void {
+vajram transfer(...) out void~ {
   tx: *Transaction = db.begin();                                 // owner
   _: void = debit(tx = *tx, ...);
   out { tx.commit(); }                                          // without this, a compile error
@@ -578,8 +578,8 @@ model Money(amountMinor: int64; currency: string = "USD";)
 | `public`  | Any vajram, including from other compilation units |
 
 ```keka
-vajram* insertStatement(statement: Statement) out StatementId permit callers module { ... }
-vajram showFeed(viewerId: string) out string permit callers `outsideProcess public { ... }
+vajram* insertStatement(statement: Statement) out StatementId~ permit callers module { ... }
+vajram showFeed(viewerId: string) out string~ permit callers `outsideProcess public { ... }
 ```
 
 * Without a `permit callers` clause, a vajram is `package`.
@@ -636,17 +636,18 @@ The [output logic](#vajram-output) of a vajram can have exactly one of three del
 
 ### Vajram output completion
 
-A vajram's `out` type says when its output is available. At most one of the following may be given; giving more than one
-is a compile error:
+A vajram's `out` type says when its output is available. The number of `~` is how long a caller may have to wait:
 
-`out `now T` - the output is available now (the `now` annotation),
-`out T~` - the output is available soon,
-`out T~~` - the output is available later.
+| Declaration | Completion                       |
+|-------------|----------------------------------|
+| `out T`     | **now**: the output is available immediately. The default. |
+| `out T~`    | **soon**: within the current application's lifetime. |
+| `out T~~`   | **later**: possibly much later, and possibly in another process. |
 
-With none of them, `out T` defaults to soon, i.e. it means `out T~`.
+There is no `` `now `` annotation: writing one is a compile error, since now is the default.
 
-A vajram cannot complete earlier than what it depends on: a `now` vajram cannot depend on a `~`/`~~` vajram, and a `~`
-vajram cannot depend on a `~~` vajram. A mismatch is a compile error.
+A vajram cannot complete earlier than what it depends on: a now vajram cannot depend on a `~`/`~~` vajram, and a `~`
+vajram cannot depend on a `~~` vajram. A mismatch is a compile error, which names the marker to add.
 
 ### Blocks
 
@@ -692,12 +693,12 @@ Operators are keywords, except `+`:
 
 #### Choosing an operator's implementation
 
-Every operator is shorthand for a call to a `` `now `` vajram that implements it: `a + b` calls the `add` operator
+Every operator is shorthand for a call to a now vajram that implements it: `a + b` calls the `add` operator
 vajram for the types of `a` and `b`. A vajram declares the operator it implements with `` `operator ``:
 
 ```keka
 `operator(add)
-vajram addMoney(a: Money, b: Money) out `now Money? { ... }   // errable: the currencies may differ
+vajram addMoney(a: Money, b: Money) out Money? { ... }   // errable: the currencies may differ
 ```
 
 * The compiler picks the operator vajram whose inputs match the operands' types exactly. Since there are no implicit
@@ -745,13 +746,13 @@ What is and is not an effect:
   on one with a mutable input, since mutation is never idempotent.
 
 ```keka
-vajram* insertStatement(statement: Statement) out StatementId inject (db: StatementDb) { ... }
+vajram* insertStatement(statement: Statement) out StatementId~ inject (db: StatementDb) { ... }
 
 `idempotent
-vajram* upsertTrust(row: TrustRow) out void inject (db: TrustDb) { ... }
+vajram* upsertTrust(row: TrustRow) out void~ inject (db: TrustDb) { ... }
 
 `pure
-vajram addMoney(a: Money, b: Money) out `now Money? { ... }
+vajram addMoney(a: Money, b: Money) out Money? { ... }
 ```
 
 #### Declaring and inferring `*`
@@ -794,7 +795,7 @@ A resolver, a field or an `out` block may call a vajram as an expression, within
   where they are ordered, checked and retried safely.
 * **No recursion.** A cycle of inline calls is a compile error. (Recursion is
   [GAP-18](KEKA_GAPS.md).)
-* **Errable callees.** Calling an errable `` `now T? `` vajram gives a `T?` value. Handled in the expression (for
+* **Errable callees.** Calling an errable now vajram (`out T?`) gives a `T?` value. Handled in the expression (for
   example with `?default(...)`), or it fails the element, which only an errable vajram allows.
 * **Permissions** apply as for a dependency, and an inline call extends the [call path](#call-path) through its call
   site. The callee's injections are resolved as for a dependency.
@@ -810,7 +811,7 @@ its arguments in declared input order, and that order becomes part of the vajram
 
 ```keka
 `pure `bindInputsBy(POS)
-vajram max(a: int64, b: int64) out `now int64 { ... }
+vajram max(a: int64, b: int64) out int64 { ... }
 
 { max(1, score) }
 ```
@@ -831,13 +832,12 @@ Only system vajrams can be polymorphic like this until Keka has generics.
 
 ### Errability
 
-A vajram is *errable* if it declares its output as `` out `now T? `` **or** its completion is `~`/`~~` (soon or later,
-including the default `out T`). Work delegated outside the current thread can never be guaranteed to return a value, so
-every soon/later vajram is inherently errable. Because of this, writing `?` on a soon/later output (`out T?`, which
-defaults to soon) is a compile error as redundant: `?` is only meaningful together with `now`. Errability is never
-inferred from anything else.
+A vajram is *errable* if it declares its output as `out T?` (an errable now vajram) **or** its completion is `~`/`~~`
+(soon or later). Work delegated outside the current thread can never be guaranteed to return a value, so every soon/later
+vajram is inherently errable, and an output type takes either `?` or `~`/`~~`, never both. Errability is never inferred
+from anything else.
 
-* A `now` vajram without `?` is non-errable. It cannot fail: a `throw` in it is a compile error.
+* A now vajram without `?` (`out T`) is non-errable. It cannot fail: a `throw` in it is a compile error.
 * A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its
   output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
 * The built-in `callHttp` and `readFileAsString` are soon, hence errable. Their failures (network errors, missing files)
@@ -990,7 +990,7 @@ Another way a value can be provided for injection is inside a vajram. A vajram c
 immediate and transitive dependencies at the point of dependency declaration. For example:
 
 ```vajram
-vajram computeValue(seed: int) out `now Result {
+vajram computeValue(seed: int) out Result {
   
   initialResult: Result = computeInitialResult(input = seed; `provider {
     `selector1 initialStrategy: Strategy = new ConservativeStrategy();

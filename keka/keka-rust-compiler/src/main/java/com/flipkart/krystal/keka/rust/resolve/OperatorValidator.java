@@ -134,7 +134,7 @@ final class OperatorValidator {
                 + keyword
                 + "' can overflow, which fails the element, so vajram '"
                 + file.vajram().name()
-                + "' must be errable: declare 'out `now "
+                + "' must be errable: declare 'out "
                 + file.vajram().outputType().name()
                 + "?' or make it soon");
       }

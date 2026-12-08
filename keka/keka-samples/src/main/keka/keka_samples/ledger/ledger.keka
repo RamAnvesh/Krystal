@@ -16,7 +16,7 @@ model Receipt(transactionId: string; account: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=sameSession -PvajramArgs="--user ram"
 vajram sameSession(user: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   first: Session = new Session(user = user);
   second: Session = new Session(user = user);
@@ -27,17 +27,17 @@ vajram sameSession(user: string)
 }
 
 // Returning a transaction transfers ownership of it to the caller.
-vajram begin(account: string) out `now Transaction {
+vajram begin(account: string) out Transaction {
   { new Transaction(id = "tx-1"; account = account) }
 }
 
 // Works inside the caller's transaction, which it receives as a mutable borrow (`*T`).
-vajram debit(tx: *Transaction, amountMinor: int64) out `now string {
+vajram debit(tx: *Transaction, amountMinor: int64) out string {
   { tx.account }
 }
 
 // Takes the transaction over with `own: this is the operation that consumes it.
-vajram commit(`own tx: Transaction, debited: string) out `now Receipt {
+vajram commit(`own tx: Transaction, debited: string) out Receipt {
   { new Receipt(transactionId = tx.id; account = debited) }
 }
 
@@ -47,7 +47,7 @@ vajram commit(`own tx: Transaction, debited: string) out `now Receipt {
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=transfer -PvajramArgs="--account acc-1"
 vajram* transfer(account: string)
-    out string
+    out string~
     permit callers `outsideProcess public {
   tx: *Transaction = begin(account = account);
   debited: string = debit(tx = *tx; amountMinor = 150);

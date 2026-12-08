@@ -1,10 +1,10 @@
 package com.flipkart.krystal.keka.samples.simd;
 
-vajram computeValue(a: float, b: float) out `now float {{
+vajram computeValue(a: float, b: float) out float {{
     a mul a + b mul b mul (-1.0)
 }}
 
-vajram computeForArray(a: [float], b: [float]) out `now [float]{
+vajram computeForArray(a: [float], b: [float]) out [float]{
   out computeValue(a,b =* {
     loop (_(float v, int i) : a.withIndices()){
       yield v, b[i]
@@ -12,7 +12,7 @@ vajram computeForArray(a: [float], b: [float]) out `now [float]{
   }).values();
 }
 
-vajram computeValue(a: float, b: float) out `now float{
+vajram computeValue(a: float, b: float) out float{
   out a mul a + b mul b mul (-1.0);
 }
 
@@ -25,11 +25,11 @@ vajram binaryMultiply<T>(`batched T operand1, `batched T operand2) out `now T {
   }
 }
 
-vajram streamNumbers() out `now #stream int {{ [1,2,3,4,5,6,7,8] }}
+vajram streamNumbers() out #stream int {{ [1,2,3,4,5,6,7,8] }}
 
-vajram addOne(input: int) out `now int{{ input+1 }}
+vajram addOne(input: int) out int{{ input+1 }}
 
-vajram printNumbers out void inject (writer: ConsoleWriter){
+vajram printNumbers out void~ inject (writer: ConsoleWriter){
   #stream int? number = streamNumbers();
   #stream int? plusOne = addOne(number);
 

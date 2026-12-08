@@ -18,13 +18,13 @@ makers, one for each way of building it.
   own block.
 
 ```keka
-vajram moneyFromText(textNotation: string) out Money { ... }                  // "150 INR"
-vajram moneyFromDb(currency: string) out Money inject (db: DB) { ... }
+vajram moneyFromText(textNotation: string) out Money~ { ... }                  // "150 INR"
+vajram moneyFromDb(currency: string) out Money~ inject (db: DB) { ... }
 
-vajram beginTransfer(...) out *Transaction { ... }                           // the caller must commit or roll back
-vajram transferTxConfig(...) out TxConfig { ... }                            // no transaction exists yet
+vajram beginTransfer(...) out *Transaction~ { ... }                           // the caller must commit or roll back
+vajram transferTxConfig(...) out TxConfig~ { ... }                            // no transaction exists yet
 
-vajram transfer(...) out void {
+vajram transfer(...) out void~ {
   tx: *Transaction = beginTransfer(...);
   ...
   out { tx.commit(); }

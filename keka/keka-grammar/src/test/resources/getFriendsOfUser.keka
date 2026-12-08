@@ -5,7 +5,7 @@ import vajram FriendServiceClient from com.flipkart.krystal.keka.samples.friends
 
 vajram getFriendsOfUser
     (userId: string)
-    out Set<string>
+    out Set<string>~
     inject (svcClient: FriendServiceClient)
     permit callers public {
 

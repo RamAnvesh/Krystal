@@ -6,7 +6,7 @@ import vajram getUserInfo from com.flipkart.krystal.keka.samples.friends;
 
 vajram sayHelloToFriendsV2
     (userId: string)
-    out `now string
+    out string
     permit callers public {
 
   userInfo: UserInfo = getUserInfo(userId = userId);

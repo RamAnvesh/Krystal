@@ -121,7 +121,7 @@ final class InlineCallValidator {
           location,
           "'"
               + name
-              + "' is not `now, so it cannot be called from a logic block, which never waits");
+              + "' is not now (it is declared ~ or ~~), so it cannot be called from a logic block, which never waits");
     }
     if (EffectValidator.hasEffect(callee, table)) {
       diagnostics.error(

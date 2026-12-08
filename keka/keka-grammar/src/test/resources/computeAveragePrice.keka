@@ -1,6 +1,6 @@
 package com.flipkart.krystal.keka.samples.products;
 
-vajram computeAveragePrice in (collection: ProductCollection) out `now double?{
+vajram computeAveragePrice in (collection: ProductCollection) out double?{
 
   productDetails: ProductDetails?... =... getProductDetails(
       productId =... collection.productIds();

@@ -1,10 +1,10 @@
 package playground.samples;
 
-vajram greeting(name: string) out `now string {
+vajram greeting(name: string) out string {
   { "Hello, " + name }
 }
 
-vajram basicDependency(name: string) out `now string
+vajram basicDependency(name: string) out string
     permit callers `outsideProcess public{
 
   greeting: string = greeting(name=name);

@@ -92,33 +92,19 @@ public final class Resolver {
               + " - a vajram cannot complete earlier than what it depends on; declare it as"
               + " 'out "
               + file.vajram().outputType().name()
-              + (required == Completion.LATER ? "~~" : "")
+              + (required == Completion.LATER ? "~~" : "~")
               + "' instead");
     }
   }
 
   /**
-   * A Vajram is errable iff it declares {@code `now T?} or completes {@code ~}/{@code ~~} (see
-   * {@link SymbolTable#isErrable}). A non-errable ({@code `now T}) Vajram can't fail, so it can
+   * A Vajram is errable iff it declares {@code out T?} or completes {@code ~}/{@code ~~} (see
+   * {@link SymbolTable#isErrable}). A non-errable ({@code out T}) Vajram can't fail, so it can
    * neither {@code throw} nor ignore the failure of an errable dependency: it must declare that
    * facet {@code T?} and handle it.
    */
   private static void checkErrability(VajramFile file, SymbolTable table, Diagnostics diagnostics) {
     VajramDef vajram = file.vajram();
-    if (vajram.outputType().errable() && !VajramAnnotation.has(vajram.outputAnnotations(), "now")) {
-      diagnostics.error(
-          vajram.location(),
-          "Vajram '"
-              + vajram.name()
-              + "' declares 'out "
-              + vajram.outputType().name()
-              + "?' without 'now' - the '?' is redundant because every soon/later vajram is"
-              + " errable; write 'out "
-              + vajram.outputType().name()
-              + "' (or 'out `now "
-              + vajram.outputType().name()
-              + "?' for a sync errable vajram)");
-    }
     if (table.isErrable(file)) {
       return;
     }
@@ -128,7 +114,7 @@ public final class Resolver {
           vajram.location(),
           "Vajram '"
               + vajram.name()
-              + "' is non-errable ('out `now "
+              + "' is non-errable ('out "
               + vajram.outputType().name()
               + "') so it cannot 'throw' - declare 'out "
               + vajram.outputType().name()
@@ -178,31 +164,26 @@ public final class Resolver {
   }
 
   /**
-   * A Vajram's output completion is {@code `now}, {@code T~} (soon) or {@code T~~} (later); with no
-   * marker it defaults to soon. At most one marker may be given. Returns whether that holds.
+   * A Vajram's output completion is {@code out T} (now), {@code T~} (soon) or {@code T~~} (later):
+   * the number of {@code ~} is how long a caller may wait. {@code `now} is rejected; it is the
+   * default. Returns whether the declaration is valid.
    */
   private static boolean checkOutputCompletionDeclared(VajramDef vajram, Diagnostics diagnostics) {
-    TypeRef output = vajram.outputType();
-    int declared =
-        (VajramAnnotation.has(vajram.outputAnnotations(), "now") ? 1 : 0)
-            + (output.soon() ? 1 : 0)
-            + (output.later() ? 1 : 0);
-    if (declared <= 1) {
+    if (!VajramAnnotation.has(vajram.outputAnnotations(), "now")) {
       return true;
     }
+    TypeRef output = vajram.outputType();
     diagnostics.error(
         vajram.location(),
         "Vajram '"
             + vajram.name()
-            + "' declares conflicting output completions - use at most one of 'out `now "
+            + "' uses `now, which is no longer needed: 'out "
             + output.name()
-            + "', 'out "
+            + "' means now. Use 'out "
             + output.name()
-            + "~' or 'out "
+            + "~' for soon and 'out "
             + output.name()
-            + "~~' (plain 'out "
-            + output.name()
-            + "' means soon)");
+            + "~~' for later");
     return false;
   }
 

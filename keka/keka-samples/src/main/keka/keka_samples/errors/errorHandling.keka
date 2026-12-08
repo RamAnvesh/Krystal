@@ -5,17 +5,17 @@ import vajram concatStrings from lang.strings;
 
 // Async errable callees: each input of a batch yields its own Result, so one failing input
 // doesn't fail the others.
-vajram succeed(input: string) out string {~{
+vajram succeed(input: string) out string~ {~{
   yield input;
 }}
 
-vajram failAlways(input: string) out string {~{
+vajram failAlways(input: string) out string~ {~{
   throw "boom";
   yield input;
 }}
 
 // Fails for a missing file only; succeeds with the file's contents otherwise.
-vajram readOrFail(path: string) out string {
+vajram readOrFail(path: string) out string~ {
   out readFileAsString(path = path);
 }
 
@@ -24,7 +24,7 @@ vajram readOrFail(path: string) out string {
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrors -PvajramArgs="--input x"
 vajram checkErrors(input: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   good: string? = succeed(input = input);
   bad: string? = failAlways(input = input);
@@ -39,7 +39,7 @@ vajram checkErrors(input: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrorsInFanout -PvajramArgs="--input x"
 vajram checkErrorsInFanout(input: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   inputs: string... = [input, input];
   results: Call<_, string?>... = ...failAlways(input =... inputs);
@@ -55,7 +55,7 @@ vajram checkErrorsInFanout(input: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkPartialFailure -PvajramArgs="--path /some/file"
 vajram checkPartialFailure(path: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string?... = ...readOrFail(path =... paths);
@@ -71,7 +71,7 @@ vajram checkPartialFailure(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=readAvailable -PvajramArgs="--path /some/file"
 vajram readAvailable(path: string)
-    out string
+    out string~
     permit callers `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string... = ...readOrFail(path =... paths);
@@ -86,7 +86,7 @@ vajram readAvailable(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkCallPairing -PvajramArgs="--path /some/file"
 vajram checkCallPairing(path: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   paths: string... = [path + ".missing", path];
   calls: Call<_, string>... = ...readOrFail(path =... paths);
@@ -101,7 +101,7 @@ vajram checkCallPairing(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkSingleCall -PvajramArgs="--input x"
 vajram checkSingleCall(input: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   call: Call<_, string> = succeed(input = input);
 

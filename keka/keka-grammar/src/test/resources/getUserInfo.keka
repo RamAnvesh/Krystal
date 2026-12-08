@@ -4,7 +4,7 @@ import vajram UserServiceClient from com.flipkart.user_service.models;
 
 vajram getUserInfo
     in (`batched userId: string)
-    out UserInfo
+    out UserInfo~
     inject (svcClient: UserServiceClient)
     permit callers sayHelloToFriends {
 

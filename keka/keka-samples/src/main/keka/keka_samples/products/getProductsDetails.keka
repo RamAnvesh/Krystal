@@ -4,7 +4,7 @@ import vajram concatStrings from lang.strings;
 
 // Fans out getProductDetails over every product id, then joins the results.
 vajram getProductsDetails(productIds: List<string>)
-    out string {
+    out string~ {
 
   details: string... = ...getProductDetails(productId =... productIds);
 

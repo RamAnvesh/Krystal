@@ -1,4 +1,4 @@
-vajram publishNumbers(request: int) out `now #stream int{
+vajram publishNumbers(request: int) out #stream int{
 
   out #stream `Schedule(1, SECONDS){
 

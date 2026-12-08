@@ -4,7 +4,7 @@ package com.flipkart.krystal.keka.samples.friends;
       (
       userId: string,
       numberOfFriends: int?)
-    out `now string{
+    out string{
 
   userInfo: UserInfo = getUserInfo(userId = userId);
 

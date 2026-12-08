@@ -3,7 +3,7 @@ package keka_samples.models;
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=describeAccount -PvajramArgs="--id a1"
 vajram describeAccount(id: string)
-    out string
+    out string~
     permit callers `outsideProcess public {
   account: Account =
       new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 150); history = []);
@@ -14,7 +14,7 @@ vajram describeAccount(id: string)
 // Two accounts with the same id are equal even when every other field differs: an entity is its
 // `idField. Prints true.
 vajram sameAccount(id: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   first: Account =
       new Account(id = id; owner = "a"; balance = new Money(amountMinor = 1); history = []);
@@ -28,7 +28,7 @@ vajram sameAccount(id: string)
 
 // A value is equal to another with the same fields (the default currency fills in). Prints true.
 vajram sameMoney(amountMinor: int64)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   first: Money = new Money(amountMinor = amountMinor);
   second: Money = new Money(amountMinor = amountMinor; currency = "INR");
@@ -40,7 +40,7 @@ vajram sameMoney(amountMinor: int64)
 
 // Values that differ in a field are not equal. Prints false.
 vajram differentMoney(amountMinor: int64)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   first: Money = new Money(amountMinor = amountMinor);
   second: Money = new Money(amountMinor = amountMinor; currency = "EUR");
@@ -52,7 +52,7 @@ vajram differentMoney(amountMinor: int64)
 
 // An omitted errable field is nil. Prints true.
 vajram nicknameIsNil(id: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   account: Account =
       new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 1); history = []);
@@ -64,7 +64,7 @@ vajram nicknameIsNil(id: string)
 
 // An errable field set to a value holds it. Prints true.
 vajram nicknameIsSet(id: string)
-    out bool
+    out bool~
     permit callers `outsideProcess public {
   account: Account =
       new Account(

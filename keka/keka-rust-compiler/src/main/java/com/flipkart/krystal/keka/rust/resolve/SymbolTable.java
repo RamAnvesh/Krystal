@@ -154,21 +154,19 @@ public final class SymbolTable {
   }
 
   /**
-   * A Vajram's completion is authoritatively its own declared output type: {@code out `now T} is
-   * {@link Completion#NOW}, {@code out T~} and plain {@code out T} are {@link Completion#SOON},
-   * {@code out T~~} is {@link Completion#LATER}. It is deliberately *not* inferred from the
-   * Vajram's body - a caller deciding whether to {@code .await} a dependency needs a simple,
-   * non-recursive answer, and Keka never blocks a thread to reconcile an actually-async body with a
-   * sync-declared signature. {@link #inferredCompletion} validates the body actually honors this
-   * contract.
+   * A Vajram's completion is authoritatively its own declared output type: {@code out T} is {@link
+   * Completion#NOW}, {@code out T~} and plain {@code out T} are {@link Completion#SOON}, {@code out
+   * T~~} is {@link Completion#LATER}. It is deliberately *not* inferred from the Vajram's body - a
+   * caller deciding whether to {@code .await} a dependency needs a simple, non-recursive answer,
+   * and Keka never blocks a thread to reconcile an actually-async body with a sync-declared
+   * signature. {@link #inferredCompletion} validates the body actually honors this contract.
    */
   public Completion completionOf(VajramFile file) {
     TypeRef output = file.vajram().outputType();
     if (output.later()) {
       return Completion.LATER;
     }
-    boolean now = VajramAnnotation.has(file.vajram().outputAnnotations(), "now");
-    return now ? Completion.NOW : Completion.SOON;
+    return output.soon() ? Completion.SOON : Completion.NOW;
   }
 
   /**

@@ -1,6 +1,6 @@
 const files = new Map([['main.keka', `package playground;
 
-vajram hello(name: string) out `now string
+vajram hello(name: string) out string
     permit callers \`outsideProcess public{
   { "Hello, " + name }
 }

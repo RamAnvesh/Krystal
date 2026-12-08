@@ -3,7 +3,7 @@ package playground.samples;
 import vajram concatStrings from lang.Strings;
 
 // Fanout example: copy this into an editable tab and adapt it to your graph.
-vajram fanoutGreeting(names: [string]) out `now string
+vajram fanoutGreeting(names: [string]) out string
     permit callers `outsideProcess public{
   greetings: string... = ...greeting(name =... names);
 
