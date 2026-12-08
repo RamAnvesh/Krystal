@@ -20,7 +20,7 @@ vajram differs(a: int64, b: int64)
   { a not eq b }
 }
 
-// Integer `mul` can overflow, which fails the element, so this vajram is errable (`now int64?).
+// Integer `mul` can overflow, which fails the element, so this vajram is errable (`out int64?`).
 // Dividing by a constant other than zero cannot fail. Prints (trust * scale) / 10.
 vajram scaledWeight(trust: int64, scale: int64)
     out int64?
@@ -43,7 +43,7 @@ vajram brierScore()
   { (0.75 sub 1.0) mul (0.75 sub 1.0) }
 }
 
-// Logic blocks call `now vajrams like functions. The built-in `max` and `round` bind their inputs by
+// Logic blocks call now vajrams like functions. The built-in `max` and `round` bind their inputs by
 // position. Prints max(1, round(trustProduct / 10)).
 vajram circleWeight(trustProduct: float64)
     out int64
