@@ -48,9 +48,8 @@ the final response. A vajram definition has the following parts
   keyword followed by different types of permissions. There are two main types of permissions -
   `callers` and
   `impls`.
-  `callers` is followed either by
-  `public` which means any other vajram can
-  call it or a list of vajrams which are allowed to call it.
+  `callers` is followed by a level (`private`, `package`, `module` or `public`) or by a list of the vajrams which
+  are allowed to call it. See [Vajram permissions](#vajram-permissions).
   `impls` permission is only applicable
   to [vajram traits](#vajram-trait) - it either declares
   `public` - anyone can implement it, or a
@@ -477,8 +476,8 @@ or has an effect outside the program. A vajram is **not idempotent** if it makes
 its dependencies:
 
 * It takes a mutable borrow (`x: *T`): it changes its caller's data.
-* It declares an external effect, for example an HTTP POST, a database write, or publishing a message (syntax
-  undecided).
+* It has an external [effect](#effects) (`vajram*`), for example an HTTP POST, a database write, or publishing a
+  message.
 * It consumes a must-consume value it received through an `` `own `` input, for example commits a transaction. That
   cannot be given back to its caller.
 * It depends on a vajram that makes a global mutation, unless that mutation is local to this vajram. For example, a
@@ -487,8 +486,8 @@ its dependencies:
 
 Refinements:
 
-* A vajram may declare an external effect idempotent, for example an upsert by id, a PUT, or a DELETE. Its callers stay
-  idempotent.
+* A vajram may declare its effect idempotent (`` `idempotent ``), for example an upsert by id, a PUT, or a DELETE. Its
+  callers stay idempotent.
 * Logging, metrics and tracing are never effects.
 * Retry safety and hedge safety are separate properties. A vajram whose global effects all happen inside a transaction
   it owns can be safe to retry, since a failed attempt rolls back, but not safe to hedge, since two attempts can both
@@ -498,7 +497,7 @@ Refinements:
   compile error.
 * A vajram that is not idempotent is never deduped or cached: two identical calls to it both run.
 
-All conditions except external effects are inferred. External effects are declared.
+Effects are inferred, except where [Effects](#declaring-and-inferring-) requires `vajram*` to be written.
 
 Writes are not rolled back. If a callee fails after writing through a mutable borrow, the writes stay in the caller's
 data. A caller that handles the error (`T?`) must assume the data is partially written. A caller that propagates the
@@ -508,7 +507,7 @@ error fails too, so nothing reads the partial data.
 
 * Syntax for: the `` `own `` annotation's name, opting an implementation out
   of must-consume, draining a container, the kinds a type parameter accepts, operations constrained on type
-  parameters, declaring named implementations, declaring external effects, `start` and `end`, freezing, and blocks.
+  parameters, declaring named implementations, `start` and `end`, freezing, and blocks.
 * How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
   `start` again when a `*T` is frozen, or by allowing mutation only through the model's own operations).
 * Whether a scope that owns values with `end` methods may suspend across `~~`, and how a value with an `end` shared by a
@@ -569,6 +568,28 @@ model Money(amountMinor: int64; currency: string = "USD";)
 
 ### Vajram permissions
 
+`permit callers` says who may call a vajram:
+
+| Level     | Who may call it                                    |
+|-----------|----------------------------------------------------|
+| `private` | Sibling vajrams in the same file                   |
+| `package` | Any vajram in the same package. **The default.**   |
+| `module`  | Any vajram in the same compilation unit            |
+| `public`  | Any vajram, including from other compilation units |
+
+```keka
+vajram* insertStatement(statement: Statement) out StatementId permit callers module { ... }
+vajram showFeed(viewerId: string) out string permit callers `outsideProcess public { ... }
+```
+
+* Without a `permit callers` clause, a vajram is `package`.
+* Instead of a level, a vajram may name the vajrams allowed to call it: `permit callers checkout, refund`. They must be
+  in the same compilation unit.
+* A vajram annotated `` `outsideProcess `` is called from outside the program, so it must be `public`.
+* Calling a vajram that does not permit the caller is a compile error, whether the call is a dependency or an
+  [inline call](#calling-vajrams-from-logic-blocks).
+* Whether a vajram is `public` also decides whether its [effects](#effects) must be declared or can be inferred.
+
 ### The dependency Facet
 
 A vajram dependency declares that a vajram depends on another vajram's output and assigns that output to a
@@ -587,8 +608,8 @@ needs to be made available in the facet
 inputs of the dependency in computed in the code blocks called "input resolvers" or just "
 resolvers". An input resolver can compute the value of one or more inputs. The resolvers can have
 arbitrary code which access any other facets defined in the vajram which have been defined before
-the current facet - This prevents cyclic facet consumption. Resolvers cannot invoke other vajrams
-from inside the block.
+the current facet - This prevents cyclic facet consumption. Resolvers can call other vajrams only within the
+limits of [calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks).
 
 ### Vajram trait
 
@@ -603,7 +624,8 @@ act of exiting the current thread and returning a placeholder value is called "d
 current application lifetime, it is called a "soon" output depicted by a single
 `~` - this is called "sync delegation". If the delegated computation is designed to finish at a much later time and the
 computation could resume from them in a different applcation, it is called a "later" output depicated by two
-`~~` - this is called "async delegation". The output logic cannot invoke another vajram from inside the code block.
+`~~` - this is called "async delegation". The output logic can call other vajrams only within the limits of
+[calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks).
 
 ### Output Logic Delegation mode
 
@@ -693,8 +715,103 @@ A `now` vajram without `?` cannot fail, but integer arithmetic can:
   uses them must be errable.
 * Float arithmetic never fails. It follows IEEE 754: division by zero gives an infinity, and invalid operations give NaN.
 
-Open question: the rules for calling `now` vajrams from logic blocks in general, which user-declared operator vajrams
-and functions such as `max`, `min` and `round` need.
+Since an operator is a call, operator vajrams follow the rules for
+[calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks): they are `now` and have no effect.
+
+### Effects
+
+An **effect** is a change, made by a vajram, that can be observed outside the vajram's own scope other than through its
+output. Every vajram is at one of three levels:
+
+| Level      | Meaning                                                              | Declared                        | Examples                                   |
+|------------|----------------------------------------------------------------------|---------------------------------|--------------------------------------------|
+| **Pure**   | Deterministic, and no effect: the same inputs always give the same output | `` `pure ``                | `max`, `round`, formatting, validation      |
+| **Reads**  | No effect, but the output may depend on external state. **The default.** | Nothing                     | A database select, an HTTP GET, the clock   |
+| **Effect** | Changes state outside its scope                                      | `vajram*` (inferred, see below) | An insert, an HTTP POST, sending a message  |
+
+What is and is not an effect:
+
+* **Effects:** changing state outside the program (a database write, an HTTP POST, publishing a message, writing a
+  file); mutating data owned outside the vajram's scope through a mutable borrow; consuming a must-consume value
+  received through an `` `own `` input.
+* **Not effects:** mutating data the vajram's own scope owns (a local mutation); reading external state; logging,
+  metrics and tracing.
+* An effect is **idempotent** if applying it twice leaves the same state as applying it once: an upsert by key, a
+  PUT, a DELETE. Appending, a POST, incrementing and sending a message are not. A vajram declares an idempotent effect
+  with `` `idempotent `` (by default it is not). `` `idempotent `` is allowed only on a vajram with an effect, and not
+  on one with a mutable input, since mutation is never idempotent.
+
+```keka
+vajram* insertStatement(statement: Statement) out StatementId inject (db: StatementDb) { ... }
+
+`idempotent
+vajram* upsertTrust(row: TrustRow) out void inject (db: TrustDb) { ... }
+
+`pure
+vajram addMoney(a: Money, b: Money) out `now Money? { ... }
+```
+
+#### Declaring and inferring `*`
+
+`vajram*` marks a vajram that has an effect. `*` means mutation throughout the language: `x: *T` is a mutable value,
+`x = *items` lends one mutably, and `vajram*` mutates state outside its scope.
+
+| Source of the effect                                                   | `*`                                                            |
+|------------------------------------------------------------------------|----------------------------------------------------------------|
+| A mutable input (`x: *T`) or a consumed `` `own `` input                | Inferred: it is visible in the signature                       |
+| A dependency on a vajram with an effect, in a vajram that is not `public` | Inferred: every caller is compiled together with the body    |
+| A dependency on a vajram with an effect, in a `public` vajram          | **Required.** Callers in other compilation units read only the signature |
+| A [vajram trait](#vajram-trait)                                        | **Required.** It is part of the trait's contract              |
+| Calls on injected native objects                                       | **Required.** The compiler cannot see native code, so it trusts the author |
+
+* A mutable borrow is an effect only if the borrowed data is owned outside the vajram's scope. A vajram that lends its
+  own local list to a dependency does not get an effect from it.
+* A `` `pure `` vajram may call only `` `pure `` vajrams, and may inject only value models: an injected object (a
+  client, a clock) is how reads enter a vajram.
+* A trait implementation cannot have an effect, or read, beyond what its trait declares.
+
+#### What the runtime may do
+
+| Level                 | Dedup                        | Caching across requests | Retry and hedging |
+|-----------------------|------------------------------|-------------------------|-------------------|
+| Pure                  | Yes                          | Yes                     | Yes               |
+| Reads                 | Within a request             | No                      | Yes               |
+| Idempotent effect     | Yes                          | No                      | Yes               |
+| Non-idempotent effect | Never: identical calls all run | No                    | Compile error     |
+
+See also [Idempotency](#idempotency), which covers retry safety in more detail.
+
+### Calling vajrams from logic blocks
+
+A resolver, a field or an `out` block may call a vajram as an expression, within these limits:
+
+* **Only `now` vajrams.** Logic blocks never wait, so they cannot call a soon (`~`) or later (`~~`) vajram.
+* **No fanout.** An inline call is a single call. To call a vajram once per element of a list, use a fanout dependency.
+* **No effects.** Only vajrams that are pure or that read can be called inline. Effects stay in the facet graph,
+  where they are ordered, checked and retried safely.
+* **No recursion.** A cycle of inline calls is a compile error. (Recursion is
+  [GAP-18](KEKA_GAPS.md).)
+* **Errable callees.** Calling an errable `` `now T? `` vajram gives a `T?` value. Handled in the expression (for
+  example with `?default(...)`), or it fails the element, which only an errable vajram allows.
+* **Permissions** apply as for a dependency, and an inline call extends the [call path](#call-path) through its call
+  site. The callee's injections are resolved as for a dependency.
+
+**Arguments** are named, as in a dependency invocation. A vajram can also accept them by position by declaring
+`` `positional ``. Its input order then becomes part of its contract. Positional arguments come first, then named
+ones:
+
+```keka
+`pure `positional
+vajram max(a: int64, b: int64) out `now int64 { ... }
+
+{ max(1, score) }               // positional
+{ max(a = 1; b = score) }       // named
+{ round(score, digits = 2) }    // positional, then named
+```
+
+**Built-in functions.** `max`, `min` and `round` are `` `pure ``, `` `positional `` system vajrams in `lang.math`,
+lowered directly to native operations. They work on any numeric type, with both arguments of the same type. Only
+system vajrams can be polymorphic like this until Keka has generics.
 
 ### Errability
 
