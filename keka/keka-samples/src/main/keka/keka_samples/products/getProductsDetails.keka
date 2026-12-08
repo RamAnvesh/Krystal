@@ -3,12 +3,12 @@ package keka_samples.products;
 import vajram concatStrings from lang.strings;
 
 // Fans out getProductDetails over every product id, then joins the results.
-vajram getProductsDetails(List<string> productIds)
+vajram getProductsDetails(productIds: List<string>)
     out string {
 
-  string... details = ...getProductDetails(productId =... productIds);
+  details: string... = ...getProductDetails(productId =... productIds);
 
-  string joined = concatStrings(strings = details; separator = ", ");
+  joined: string = concatStrings(strings = details; separator = ", ");
 
   { joined }
 }

@@ -1,6 +1,6 @@
 package keka_samples.friends;
 
-vajram getFriendsOfUser(string userId)
+vajram getFriendsOfUser(userId: string)
     out List<string> {
 
   { [userId + "-friend1", userId + "-friend2"] }

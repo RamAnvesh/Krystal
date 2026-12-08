@@ -3,7 +3,7 @@ package com.flipkart.krystal.keka.samples;
 vajram errabilityDemo() out `now void {
 
   // this dependency might fail
-  string? errableFacet = tryGetString();
+  errableFacet: string? = tryGetString();
 
   out {
     //returns "" of errableFacet.valuePresent() is false
@@ -31,7 +31,7 @@ vajram errabilityDemo() out `now void {
     nil?errorAbsent();   // returns true
     nil?error();         // returns nil
 
-    string? test = "test";
+    test: string? = "test";
     test?default("");     // returns "test"
     test?valuePresent();  // returns true
     test?valueAbsent();   // returns false
@@ -41,7 +41,7 @@ vajram errabilityDemo() out `now void {
     test?errorAbsent();   // returns true
     test?error();         // returns nil
 
-    string? error = err("test error");
+    error: string? = err("test error");
     error?default("");     // returns ""
     error?valuePresent();  // returns false
     error?valueAbsent();   // returns true

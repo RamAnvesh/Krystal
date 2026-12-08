@@ -4,12 +4,12 @@ import vajram concatStrings from lang.strings;
 
 // keka has no division/casts yet, so this joins the per-product details instead of
 // averaging a numeric price.
-vajram computeAveragePrice(List<string> productIds)
+vajram computeAveragePrice(productIds: List<string>)
     out string {
 
-  string... productDetails = ...getProductDetails(productId =... productIds);
+  productDetails: string... = ...getProductDetails(productId =... productIds);
 
-  string joined = concatStrings(strings = productDetails; separator = ", ");
+  joined: string = concatStrings(strings = productDetails; separator = ", ");
 
   { joined }
 }

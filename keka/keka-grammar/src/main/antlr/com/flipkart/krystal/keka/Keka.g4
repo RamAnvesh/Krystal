@@ -8,6 +8,9 @@ program
     : keka_file
     ;
 
+// Every declaration is written `name: Type`, with annotations on the declaration written before the name
+// (e.g. `` `batched productId: string ``).
+
 keka_file: package_decl imports_decl* top_level_file_element+ ;
 
 top_level_file_element: vajram_def | type_def | model_def;
@@ -25,9 +28,9 @@ model_def: annotation* MODEL ID LPAREN model_field_list? RPAREN;
 
 model_field_list: model_field (SEMI model_field)* SEMI?;
 
-model_field: annotation* nowType ID (ASSIGN annotation_value)?;
+model_field: annotation* ID COLON nowType (ASSIGN annotation_value)?;
 
-// A custom annotation definition, e.g. `` `target(kinds = [VAJRAM]) `type table(string name, bool indexed = false) ``.
+// A custom annotation definition, e.g. `` `target(kinds = [VAJRAM]) `type table(name: string, indexed: bool = false) ``.
 // Its parameters are compile-time constants (see annotation_value); a trailing comma is allowed and
 // an annotation with no parameters is a marker annotation, and its parentheses are optional.
 annotation_def: annotation* BACKTICK TYPE ID (LPAREN annotation_def_field_list? RPAREN)?;
@@ -42,9 +45,9 @@ qualifiedName: ID ('.' ID)*;
 
 computed_facet : dependency_declaration | field;
 
-field : annotation* type FANOUT? ID ASSIGN expr SEMI;
+field : annotation* ID COLON type FANOUT? ASSIGN expr SEMI;
 
-dependency_declaration: annotation* type FANOUT? ID ASSIGN dependency_invocation ;
+dependency_declaration: annotation* ID COLON type FANOUT? ASSIGN dependency_invocation ;
 
 dependency_invocation : FANOUT? ID '(' (dep_input_resolver SEMI)* dep_input_resolver? ')' (ERRABLE func_call)? annotated_logic_block* SEMI ;
 
@@ -66,10 +69,10 @@ inputs_decl: IN ? '(' inputs_list? ')';
 
 inputs_list : (input_declaration COMMA)* input_declaration ;
 
-annotation_field: annotation* annotation_field_type ID (ASSIGN annotation_value)?;
+annotation_field: annotation* ID COLON annotation_field_type (ASSIGN annotation_value)?;
 
 // A batched input is marked with the `batched annotation, not a #grouper.
-input_declaration: annotation* input_type ID;
+input_declaration: annotation* ID COLON input_type;
 
 injection_decl: 'inject' '(' injections_list?')';
 
@@ -77,7 +80,7 @@ output_decl: OUT annotation* type;
 
 injections_list : (injection_declaration COMMA)* injection_declaration ;
 
-injection_declaration: annotation* injection_type ID;
+injection_declaration: annotation* ID COLON injection_type;
 
 grouper: HASH ID;
 
@@ -162,8 +165,8 @@ statement: assign_stat|throw_stat;
 throw_stat: THROW expr SEMI;
 assign_stat: (local_declaration ASSIGN)? expr SEMI;
 
-// A local variable may carry a completion marker (e.g. `Map<K, V>~ x`), unlike an input.
-local_declaration: annotation* type ID;
+// A local variable may carry a completion marker (e.g. `x: Map<K, V>~`), unlike an input.
+local_declaration: annotation* ID COLON type;
 
 expr: var_use
     | STRING_LITERAL
@@ -207,6 +210,7 @@ PLUS : '+';
 // `*` marks mutability (`*T x`, and `*x` to lend a mutable borrow); multiplication is `mul`.
 MUTATION : '*';
 COMMA : ',' ;
+COLON : ':' ;
 SEMI : ';' ;
 LPAREN : '(' ;
 RPAREN : ')' ;

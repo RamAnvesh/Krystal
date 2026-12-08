@@ -7,11 +7,11 @@ import `type local from lang.memory;
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=headFile
 //    -PvajramArgs="--numChars 5 --filePath /path/to/file"
-vajram headFile(int32 numChars, string filePath)
+vajram headFile(numChars: int32, filePath: string)
     out string
-    inject (ConsoleWriter console)
+    inject (console: ConsoleWriter)
     permit callers `outsideProcess public{
-  `local string fileContent = readFileAsString(path = filePath);
+  `local fileContent: string = readFileAsString(path = filePath);
 
   out ~{
     console.println("Returning first " + numChars + " chars of file " + filePath);

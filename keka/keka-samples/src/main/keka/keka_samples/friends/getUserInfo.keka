@@ -1,6 +1,6 @@
 package keka_samples.friends;
 
-vajram getUserInfo(string userId)
+vajram getUserInfo(userId: string)
     out string
     permit callers sayHelloToFriends {
 

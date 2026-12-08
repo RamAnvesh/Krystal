@@ -10,6 +10,20 @@ Goal: mitram drives keka's evolution. Add an entry whenever a need or bug surfac
 | GAP-6 | runtime | n/a | No HTTP server entry point for vajrams | n/a | open |
 | GAP-7 | runtime | n/a | `callHttp` is GET-only, no headers | n/a | open |
 | GAP-9 | runtime | `getFeed` (fanout) | In a fanout, request→response correspondence is lost: responses can't be matched back to the request (input element) that produced them | n/a | open |
+| GAP-10 | language | LLD: `validateStatementInput`, `getCircleWeights`, `getAccuracyScore` | No comparison (`<`, `<=`, `>`, `>=`), subtraction, division or boolean (`and`, `or`) operators, and no `round`/`max`/`min`. Needed for range checks (confidence 1–10, rating 0–10), "acceptance time in the future", the weight formula `max(1, round(t1×…×tn ÷ 10^(n−1)))` and the Brier score | n/a | open |
+| GAP-11 | language | LLD: `getStatementState`, `checkStatementAccess`, `resolveEffectiveTrust` | No conditionals (`if`/`else` or a `when`/`match` expression). Every logic vajram branches: state derivation, the access matrix, the US-2 trust order (topic, else ancestors, else global) | n/a | open |
+| GAP-12 | language | LLD entities | No enums. Need tagged unions with exhaustive `match` for `StatementKind`, `Visibility`, `StatementState`, `EventType`, `Trigger`, `CircleLevel`; Claim vs Opinion (`ClaimVersion` with `claimedAboutDate`) is a tagged union with payload | Strings | open |
+| GAP-13 | language | LLD: `resolveEffectiveTrust`, `getPersonalScore`, `getAggregateTrust`, `listStatementsByTrust` | No collection operations or lambdas in logic: `map`, `filter`, `fold`/`sum`, `max`, `count`, `sortBy`, `groupBy`, `contains`, Map lookup. Needed for "latest row wins", highest ancestor value, weighted average, mean, sorting. (`lambda_block` exists in the grammar but no rule uses it) | n/a | open |
+| GAP-14 | language/runtime | LLD: `validateStatementInput`, `getStatementState`, `autoCommitDueDrafts` | No time types (`Instant`, `Duration`, `LocalDate`) and no injectable clock (`now`). Needed for `createdAt + 32h`, `min(...)` for auto-commit, acceptance-time date ≥ claimed-about date; an injected clock keeps tests deterministic | n/a | open |
+| GAP-15 | language | LLD: `validateStatementInput`, `commitStatement`, `rateStatement` | No typed error models: `throw` exists, but validation failures need structured errors (field, reason) that callers and the API can report | String messages | open |
+| GAP-16 | language | LLD stores (`trustStore`, `statementStore`, ...) | Vajram traits, named implementations (`Type#InMemory`) and injection are specified only in outline (spec sections empty, syntax undecided). Needed for the six IO-trait stores and in-memory fakes for tests | Stubbed data | open |
+| GAP-17 | language | LLD: all store inserts | No syntax to declare an external effect, so write vajrams are not marked non-idempotent and two identical inserts could be deduped into one, breaking append-only writes | n/a | open |
+| GAP-18 | language | LLD: `getTopicAncestors`, `getCircleWeights` | No recursion or bounded iteration. Topic ancestors walk a DAG of unbounded depth; circles are bounded (L1–L3) and can be unrolled as fanout stages | Unroll circles; store-level transitive closure for ancestors | open |
+| GAP-19 | runtime | LLD: `computeSecretHash` | No crypto built-ins: SHA-256 and a secure random salt | n/a | open |
+| GAP-20 | runtime | LLD: `autoCommitDueDrafts` | No scheduled entry point (meta-programming U9) | n/a | open |
+| GAP-21 | runtime | LLD: all entry vajrams | No way to inject the authenticated viewer identity from the request; `viewerId` is a plain input today | Pass `viewerId` as input | open |
+| GAP-22 | runtime | LLD: all entry vajrams | No JSON serialization of models for requests and responses (meta-programming U3) | n/a | open |
+| GAP-23 | runtime | `getFeed` | WASM dispatch rejects list inputs (remainder of GAP-5) | Native CLI only | open |
 
 ## Fixed
 

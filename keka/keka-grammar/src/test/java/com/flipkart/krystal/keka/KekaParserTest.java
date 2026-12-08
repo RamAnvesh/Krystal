@@ -98,16 +98,18 @@ public class KekaParserTest {
 
   @Test
   void inputsAndInjectionsAcceptOnlyErrableMarker() {
-    assertThat(syntaxErrors("package t;\nvajram v(string? a) out `now string { { a } }")).isEmpty();
-    assertThat(syntaxErrors("package t;\nvajram v(string~ a) out `now string { { a } }"))
+    assertThat(syntaxErrors("package t;\nvajram v(a: string?) out `now string { { a } }"))
+        .isEmpty();
+    assertThat(syntaxErrors("package t;\nvajram v(a: string~) out `now string { { a } }"))
         .isNotEmpty();
-    assertThat(syntaxErrors("package t;\nvajram v() out `now string inject (Db~ db) { { \"x\" } }"))
+    assertThat(
+            syntaxErrors("package t;\nvajram v() out `now string inject (db: Db~) { { \"x\" } }"))
         .isNotEmpty();
   }
 
   @Test
   void batchedInputsAreMarkedWithAnAnnotationNotAGrouper() {
-    assertThat(syntaxErrors("package t;\nvajram v(`batched string a) out `now string { { a } }"))
+    assertThat(syntaxErrors("package t;\nvajram v(`batched a: string) out `now string { { a } }"))
         .isEmpty();
     assertThat(syntaxErrors("package t;\nvajram v(#batch string a) out `now string { { a } }"))
         .isNotEmpty();
@@ -115,7 +117,7 @@ public class KekaParserTest {
 
   @Test
   void localVariablesMayCarryACompletionMarker() {
-    assertThat(syntaxErrors("package t;\nvajram v() out `now string { string~ x = y; { x } }"))
+    assertThat(syntaxErrors("package t;\nvajram v() out `now string { x: string~ = y; { x } }"))
         .isEmpty();
   }
 

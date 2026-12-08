@@ -1,10 +1,10 @@
 package com.flipkart.krystal.keka.samples.products;
 
 vajram getAvailableProductDetails
-    in (string productId)
+    in (productId: string)
     out ProductDetails {
 
-  bool? isAvailable = isProductAvailable(productId = productId);
+  isAvailable: bool? = isProductAvailable(productId = productId);
 
   out getProductDetails(productId = productId)
         ?default{ new ProductDetails(productId) }

@@ -77,12 +77,12 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
 
 ```keka
 `target(kinds = [VAJRAM])
-`type table(string name, bool indexed = false, [int32] sizes = [1],)
+`type table(name: string, indexed: bool = false, sizes: [int32] = [1],)
 
 `type marker
 ```
 
-* Parameters are written `Type name` (with an optional constant default `= value`), separated by commas; a trailing
+* Parameters are written `name: Type` (with an optional constant default `= value`), separated by commas; a trailing
   comma is allowed. With no parameters the parentheses are optional (a marker annotation).
 * A parameter type is a primitive, `string`, or a list of those (`[T]`).
 * Annotation arguments and defaults must be compile-time constants: literals, arrays, `+` and `mul` over constants
@@ -93,6 +93,28 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
   value of the wrong type, and a wrong target are compile errors. Annotations with no definition (such as
   `` `batched ``) are not checked.
 * `` `idField `` is built in (target `FIELD`) and cannot be redefined.
+
+### Declarations
+
+Every declaration is written name first, `name: Type`: vajram inputs, injections, facets, locals, model fields and
+annotation parameters.
+
+```keka
+vajram greetFriends(`batched userId: string, limit: int32) out string inject (console: ConsoleWriter) {
+  friendIds: string... = ...getFriendIds(userId = userId);
+  `local greeting: string = makeGreeting(userId = userId);
+  out { ... }
+}
+
+model Account(`idField id: string; owner: string; tier: int32 = 1)
+```
+
+* **Annotations before the name apply to the declaration**: `` `batched userId: string ``, `` `own tx: Transaction ``,
+  `` `local greeting: string ``. Annotations written after the colon would apply to the type; none exist yet.
+* A fanout facet's `...` follows its type: `paths: string... = [a, b]`.
+* A vajram's output type follows `out`, as before: `out string`, `` out `now int64 ``.
+* Every declaration states its type. Leaving it out where it can be inferred is a
+  [candidate feature](#optional-types).
 
 ### Type system
 
@@ -131,7 +153,7 @@ Every model has a **kind**, which says how its values may be used:
   itself be must-consume.
 * **Identity and mutability are independent.** An object may be held as `T` or as `*T`, like any other value.
   An operation that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
-  needs `*Socket s`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
+  needs `s: *Socket`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
   concurrent calls can share.
 
 #### Implementations
@@ -195,10 +217,10 @@ position; the only marker is `` `own `` (name undecided):
 | Position                                                       | Owner or borrow?                                                     |
 |----------------------------------------------------------------|----------------------------------------------------------------------|
 | A local or facet bound to a new value (`new`, a call's output) | Owner                                                                |
-| A local bound to another variable (`Transaction t2 = tx`)      | Borrow. `` `own Transaction t2 = tx `` moves ownership instead.      |
+| A local bound to another variable (`t2: Transaction = tx`)     | Borrow. `` `own t2: Transaction = tx `` moves ownership instead.     |
 | An output                                                      | Always transfers ownership to the caller                            |
 | A model field, or a container element                          | Always owner                                                         |
-| An input                                                       | Borrow (`*Transaction tx`). `` `own Transaction tx `` takes it over. |
+| An input                                                       | Borrow (`tx: *Transaction`). `` `own tx: Transaction `` takes it over. |
 
 * Ownership moves by returning the value, by passing it to an `` `own `` input, by storing it in a field or container,
   or by binding it with `` `own ``. Using the previous owner afterwards is a compile error.
@@ -207,12 +229,12 @@ position; the only marker is `` `own `` (name undecided):
 
 ```keka
 vajram begin() out *Transaction { ... }                          // transfers ownership to the caller
-vajram debit(*Transaction tx, ...) out void { ... }              // borrows: works inside the transaction
-vajram finish(`own Transaction tx, bool ok) out void { ... }     // takes it over: must commit or roll back
+vajram debit(tx: *Transaction, ...) out void { ... }              // borrows: works inside the transaction
+vajram finish(`own tx: Transaction, ok: bool) out void { ... }     // takes it over: must commit or roll back
 
 vajram transfer(...) out void {
-  *Transaction tx = db.begin();                                 // owner
-  void _ = debit(tx = *tx, ...);
+  tx: *Transaction = db.begin();                                 // owner
+  _: void = debit(tx = *tx, ...);
   out { tx.commit(); }                                          // without this, a compile error
 }
 ```
@@ -285,10 +307,10 @@ lifetimes.
 
 #### Owned values and storage
 
-| Form   | Meaning                                                           |
-|--------|-------------------------------------------------------------------|
-| `T t`  | An owned, immutable value.                                        |
-| `*T t` | An owned, mutable value. All its fields are mutable, recursively. |
+| Form    | Meaning                                                           |
+|---------|-------------------------------------------------------------------|
+| `t: T`  | An owned, immutable value.                                        |
+| `t: *T` | An owned, mutable value. All its fields are mutable, recursively. |
 
 Every value exists only after its model's [`start`](#start) has succeeded.
 
@@ -362,10 +384,10 @@ it for a remote or `~~` callee.
 
 An input's declaration says how the callee receives it:
 
-| Input  | Meaning                                |
-|--------|----------------------------------------|
-| `T x`  | Immutable borrow. This is the default. |
-| `*T x` | Mutable borrow.                        |
+| Input   | Meaning                                |
+|---------|----------------------------------------|
+| `x: T`  | Immutable borrow. This is the default. |
+| `x: *T` | Mutable borrow.                        |
 
 The one exception is an input of a [must-consume](#must-consume-types) type, which may take the value over instead
 of borrowing it.
@@ -454,7 +476,7 @@ A **local mutation** changes data owned by the vajram's own scope. A **global mu
 or has an effect outside the program. A vajram is **not idempotent** if it makes a global mutation, directly or through
 its dependencies:
 
-* It takes a mutable borrow (`*T x`): it changes its caller's data.
+* It takes a mutable borrow (`x: *T`): it changes its caller's data.
 * It declares an external effect, for example an HTTP POST, a database write, or publishing a message (syntax
   undecided).
 * It consumes a must-consume value it received through an `` `own `` input, for example commits a transaction. That
@@ -503,7 +525,7 @@ of fields separated
 by `;` (a trailing `;` is allowed):
 
 ```keka
-model Money(int64 amountMinor; string currency = "USD";)
+model Money(amountMinor: int64; currency: string = "USD";)
 ```
 
 * `model`s are specifications, not implementations. This means the fields declared by a model only specify that those
@@ -521,7 +543,7 @@ model Money(int64 amountMinor; string currency = "USD";)
 * Users of a model can choose to use the model type as is when accessing the model fields. 
 * When a user wants to create a model instance, they will have to first select the implementation type that they want to instantiate. The default implementation (if there is one defined by the model)  can be referred by using `Type#default`. If the model has defined custom model protocols, they can refer to those generated implementations using `Type#Json` etc. which are concrete implementations of the model.
 * **Mutability.** All models are recursively immutable by default: all fields of the model, all fields of those fields,
-  and so on, are immutable. Mutability is chosen where a value is declared, not on the model. `*T t` declares a mutable
+  and so on, are immutable. Mutability is chosen where a value is declared, not on the model. `t: *T` declares a mutable
   value, and every field of it is mutable, recursively. There is no per-field opt-in. See
   [Memory model](#memory-model).
 * **No implicit copies.** Assigning or passing a value never copies it. A copy is made only by explicitly calling a
@@ -555,7 +577,7 @@ variable whose value
 is bound to a vajram invocation. The invoked vajram is called a dependency of the current vajram.
 A vajram dependency is declared like this:
 `
-FacetType facetName = 
+facetName: FacetType =
   dependencyVajram(input1 = {}, input2, input3 = {});
 `.
 This declaration specifies that
@@ -614,6 +636,66 @@ Every block of code is an anonymous vajram that can compute a value (syntax unde
   errable (`T?`), it receives the error as a value instead of failing. This includes the failure of an `end` method of
   a value the block owns. So a side effect whose failure may be ignored does not need a separate named vajram.
 
+### Operators
+
+Operators are keywords, except `+`:
+
+| Kind       | Operators                         | Operands                                                        | Result         |
+|------------|-----------------------------------|-----------------------------------------------------------------|----------------|
+| Arithmetic | `+`, `sub`, `mul`, `div`, `rem`   | Two numbers of the same type. `+` also joins two strings.       | The same type  |
+| Comparison | `eq`, `lt`, `le`, `gt`, `ge`      | `eq`: any comparable type. The others: two numbers or two strings. | `bool`      |
+| Boolean    | `and`, `or`, `not`                | `bool`. `and` and `or` evaluate their right operand only when needed. | `bool`   |
+
+* **`not` negates a comparison.** Written before a comparison operator, `not` negates its result: `5 not eq 6` means
+  `not (5 eq 6)`, and `a not lt b` means `not (a lt b)`. There is no separate `neq`. Written before an expression,
+  `not` negates a `bool`.
+* **Precedence**, from tightest to loosest: `not` before an expression; `mul`, `div`, `rem`; `+`, `sub`; `lt`, `le`,
+  `gt`, `ge`; `eq`; `and`; `or`. A `not` before a comparison operator binds with that operator.
+* **Division.** On integers, `div` truncates toward zero and `rem` takes the sign of the dividend. On floats, `div` is
+  real division.
+* **Literals.** Integers (`42`, `-1`) and floats (`0.5`, `-2.5`, `1e-3`). A leading `-` is part of a literal; there is
+  no unary minus on expressions.
+
+#### Types
+
+* Both operands must have the same type. There are no implicit conversions: `int32 + int64` and `int64 + float64` are
+  compile errors. Conversions are explicit calls.
+* A numeric literal takes the type of the other operand: in `count + 1`, `1` is an `int64` if `count` is. A literal
+  with no other operand to take its type from is an `int64`, or a `float64` if written with a decimal point or an
+  exponent.
+* An errable operand (`T?`) is a compile error. Handle the error first, for example with `?default(...)`.
+
+#### Choosing an operator's implementation
+
+Every operator is shorthand for a call to a `` `now `` vajram that implements it: `a + b` calls the `add` operator
+vajram for the types of `a` and `b`. A vajram declares the operator it implements with `` `operator ``:
+
+```keka
+`operator(add)
+vajram addMoney(a: Money, b: Money) out `now Money? { ... }   // errable: the currencies may differ
+```
+
+* The compiler picks the operator vajram whose inputs match the operands' types exactly. Since there are no implicit
+  conversions, at most one can match. If none matches, or a declaration makes two match, it is a compile error.
+* Built-in types have built-in operator vajrams, found by the same rule. The compiler lowers them directly to the
+  target's operators, so they cost nothing over a native operator.
+* `eq` is defined by the model's [kind](#kinds-of-models), not declared: by contents for a value model (by its id
+  fields for an entity), by identity for an object. Declaring `` `operator(eq) `` for a model is a compile error.
+* Operator names: `add`, `sub`, `mul`, `div`, `rem`, `lt`, `le`, `gt`, `ge`, `eq`. `and`, `or` and `not` are only
+  defined for `bool`.
+
+#### Failure
+
+A `now` vajram without `?` cannot fail, but integer arithmetic can:
+
+* Integer `div` and `rem` are errable (`T?`), unless the divisor is a constant other than zero.
+* Overflow in integer `+`, `sub` and `mul` fails the element, as a failure in an errable vajram does. So a vajram that
+  uses them must be errable.
+* Float arithmetic never fails. It follows IEEE 754: division by zero gives an infinity, and invalid operations give NaN.
+
+Open question: the rules for calling `now` vajrams from logic blocks in general, which user-declared operator vajrams
+and functions such as `max`, `min` and `round` need.
+
 ### Errability
 
 A vajram is *errable* if it declares its output as `` out `now T? `` **or** its completion is `~`/`~~` (soon or later,
@@ -670,7 +752,7 @@ two names are defined; any other `#name` is a compile error.
   defined in source (not the built-in system vajrams), and `vajram#req` is rejected if `vajram` doesn't permit the
   current vajram as a caller.
 
-An input is marked as batched with the `` `batched `` annotation (``(`batched string productId)``), not with a `#`
+An input is marked as batched with the `` `batched `` annotation (``(`batched productId: string)``), not with a `#`
 prefix.
 
 ### Pairing responses with their requests
@@ -679,9 +761,9 @@ A dependency normally yields only responses. To keep a response next to the requ
 as `Call<Req, Resp>` (a single call) or `Call<Req, Resp>...` (a fanout, one pair per fanned element):
 
 ```
-Call<_, string> one = readFile(path = p);                    // .req and .resp
-string... paths = [a, b, c];
-Call<_, string>... calls = ...readFile(path =... paths);     // each element has .req and .resp
+one: Call<_, string> = readFile(path = p);                    // .req and .resp
+paths: string... = [a, b, c];
+calls: Call<_, string>... = ...readFile(path =... paths);     // each element has .req and .resp
 ```
 
 * `Req` is `_` (inferred) or `callee#req`. `_` is an `ID`, and means "infer" only here: it is a compile error anywhere
@@ -775,15 +857,15 @@ Another way a value can be provided for injection is inside a vajram. A vajram c
 immediate and transitive dependencies at the point of dependency declaration. For example:
 
 ```vajram
-vajram computeValue(int seed) out `now Result {
+vajram computeValue(seed: int) out `now Result {
   
-  Result initialResult = computeInitialResult(input = seed; `provider {
-    `selector1 Strategy initialStrategy = new ConservativeStrategy();
+  initialResult: Result = computeInitialResult(input = seed; `provider {
+    `selector1 initialStrategy: Strategy = new ConservativeStrategy();
     yield initialStrategy //You can yeild more than one value here
   });
   
-  Result finalResult = computeFinakResult(input = seed; `provider {
-    `selector2 Strategy finalStrategy = new AggressiveStrategy();
+  finalResult: Result = computeFinakResult(input = seed; `provider {
+    `selector2 finalStrategy: Strategy = new AggressiveStrategy();
     yield finalStrategy
   });
   
@@ -887,6 +969,18 @@ compiler to know which fields each maker sets. Two known approaches:
 * **Masked types** (Qi and Myers, *Masked types for sound object initialization*, POPL 2009). The type records which
   fields are still missing, for example `*%Money\currency`, and a maker's signature says which mask it takes and which
   it returns.
+
+### Optional types
+
+**Status:** candidate.
+
+* The type of a local or a facet could be left out when the compiler can infer it from the value:
+  `total = price mul quantity;` or `user = getUser(userId = userId);`. A declaration with a type would stay
+  `total: int64 = ...`.
+* Inputs, outputs, injections and model fields would always state their types: they are part of a contract that
+  callers read without seeing the body.
+* Writing declarations name first ([Declarations](#declarations)) makes this possible without a keyword such as `var`:
+  `name = value` declares, `name: Type = value` declares with a type.
 
 ### Contracts
 

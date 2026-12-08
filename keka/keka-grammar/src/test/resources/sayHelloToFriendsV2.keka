@@ -5,15 +5,15 @@ import vajram getFriendIdsOfUser from com.flipkart.krystal.keka.samples.friends;
 import vajram getUserInfo from com.flipkart.krystal.keka.samples.friends;
 
 vajram sayHelloToFriendsV2
-    (string userId)
+    (userId: string)
     out `now string
     permit callers public {
 
-  UserInfo userInfo = getUserInfo(userId = userId);
+  userInfo: UserInfo = getUserInfo(userId = userId);
 
-  Set<string> friendIds = getFriendIdsOfUser(userId = userId);
+  friendIds: Set<string> = getFriendIdsOfUser(userId = userId);
 
-  UserInfo... friendInfos =... getUserInfo(userId =... friendIds);
+  friendInfos: UserInfo... =... getUserInfo(userId =... friendIds);
 
   out {
     yield "Hello Friends of %s ! %s"

@@ -1,6 +1,6 @@
 package keka_samples.products;
 
-vajram getProductDetails(string productId)
+vajram getProductDetails(productId: string)
     out string {
 
   { "details-of-" + productId }

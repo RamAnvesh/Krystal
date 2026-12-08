@@ -1,9 +1,9 @@
 package keka_samples.products;
 
-vajram getAvailableProductDetails(string productId)
+vajram getAvailableProductDetails(productId: string)
     out string {
 
-  bool isAvailable = isProductAvailable(productId = productId);
+  isAvailable: bool = isProductAvailable(productId = productId);
 
   out getProductDetails(productId = productId)
       `skipIf(reason = "Product is not available.")

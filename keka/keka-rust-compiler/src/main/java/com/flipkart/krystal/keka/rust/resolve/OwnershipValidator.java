@@ -240,10 +240,10 @@ final class OwnershipValidator {
           location,
           "'"
               + use.name()
-              + "' is not mutable, so it cannot be lent as a mutable borrow - declare it '*"
-              + (type == null ? "T" : type.name())
-              + " "
+              + "' is not mutable, so it cannot be lent as a mutable borrow - declare it '"
               + use.name()
+              + ": *"
+              + (type == null ? "T" : type.name())
               + "'");
       return;
     }

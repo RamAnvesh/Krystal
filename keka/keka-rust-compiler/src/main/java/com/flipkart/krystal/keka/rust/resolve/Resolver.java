@@ -144,10 +144,10 @@ public final class Resolver {
                 + "' from non-errable vajram '"
                 + vajram.name()
                 + "' - declare it as '"
-                + dependency.type().name()
-                + "? "
                 + dependency.name()
-                + "' and handle the error, or make '"
+                + ": "
+                + dependency.type().name()
+                + "?' and handle the error, or make '"
                 + vajram.name()
                 + "' errable");
       }

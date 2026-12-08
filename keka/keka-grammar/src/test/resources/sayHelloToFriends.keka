@@ -2,13 +2,13 @@ package com.flipkart.krystal.keka.samples.friends;
 
  vajram sayHelloToFriends
       (
-      string userId,
-      int? numberOfFriends)
+      userId: string,
+      numberOfFriends: int?)
     out `now string{
 
-  UserInfo userInfo = getUserInfo(userId = userId);
+  userInfo: UserInfo = getUserInfo(userId = userId);
 
-  UserInfo... friendsInfos = getUserInfo(
+  friendsInfos: UserInfo... = getUserInfo(
       userId =...
           IntStream
               .range(0, numberOfFriends?default(2))

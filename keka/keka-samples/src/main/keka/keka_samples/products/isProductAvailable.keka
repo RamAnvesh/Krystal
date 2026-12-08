@@ -1,6 +1,6 @@
 package keka_samples.products;
 
-vajram isProductAvailable(string productId)
+vajram isProductAvailable(productId: string)
     out bool {
 
   { not productId.is_empty() }

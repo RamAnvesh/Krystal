@@ -12,9 +12,9 @@ import type ConsoleWriter from lang.process;
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=activeWeatherAlerts
 vajram activeWeatherAlerts()
     out string
-    inject (ConsoleWriter console)
+    inject (console: ConsoleWriter)
     permit callers `outsideProcess public {
-  string alertsJson = callHttp(url = "https://api.weather.gov/alerts/active");
+  alertsJson: string = callHttp(url = "https://api.weather.gov/alerts/active");
 
   out ~{
     console.println("Fetched active weather alerts from api.weather.gov");
@@ -24,9 +24,9 @@ vajram activeWeatherAlerts()
 
 vajram activeWeatherAlertsCount()
     out string
-    inject (ConsoleWriter console)
+    inject (console: ConsoleWriter)
     permit callers `outsideProcess public {
-  string alertsJson = callHttp(url = "https://api.weather.gov/alerts/active/count");
+  alertsJson: string = callHttp(url = "https://api.weather.gov/alerts/active/count");
 
   out ~{
     console.println("Fetched active weather alerts from api.weather.gov");

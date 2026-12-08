@@ -1,9 +1,9 @@
 package com.flipkart.krystal.keka.samples.products;
 
 vajram isProductAvailable
-  in (string productId)
+  in (productId: string)
   out bool
-  inject (AvailabilityDB availabilityDB) {
+  inject (availabilityDB: AvailabilityDB) {
 
   out ~{
     availabilityDB.isAvailable(productId)
