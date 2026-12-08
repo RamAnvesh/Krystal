@@ -460,6 +460,82 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "circleWeight" => {
+            for _input in _inputs.keys() {
+                if !["trustProduct"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for circleWeight", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::circle_weight::call(
+                vec![keka_samples::math::operators::circle_weight::CircleWeightInputs {
+                    trustProduct: _arena.alloc(
+                        _inputs
+                            .get("trustProduct")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input trustProduct was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input trustProduct for circleWeight");
+                                std::process::exit(2)
+                            })
+                            .parse::<f64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input trustProduct for circleWeight");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
+        "clampedIsValid" => {
+            for _input in _inputs.keys() {
+                if !["rating"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for clampedIsValid", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::math::operators::clamped_is_valid::call(
+                vec![keka_samples::math::operators::clamped_is_valid::ClampedIsValidInputs {
+                    rating: _arena.alloc(
+                        _inputs
+                            .get("rating")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input rating was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input rating for clampedIsValid");
+                                std::process::exit(2)
+                            })
+                            .parse::<i64>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input rating for clampedIsValid");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "describeAccount" => {
             for _input in _inputs.keys() {
                 if !["id"].contains(&_input.as_str()) {

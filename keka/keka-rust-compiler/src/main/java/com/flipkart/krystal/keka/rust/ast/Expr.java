@@ -58,8 +58,30 @@ public sealed interface Expr {
    * {@code func_call} and {@code func_call_in_output_logic}.
    */
   record Call(
-      String name, List<Expr> args, @Nullable LambdaBody lambda, boolean isNew, boolean isSpecial)
-      implements Expr {}
+      String name,
+      List<Expr> args,
+      @Nullable LambdaBody lambda,
+      boolean isNew,
+      boolean isSpecial,
+      List<String> argNames)
+      implements Expr {
+
+    public Call(
+        String name,
+        List<Expr> args,
+        @Nullable LambdaBody lambda,
+        boolean isNew,
+        boolean isSpecial) {
+      this(name, args, lambda, isNew, isSpecial, List.of());
+    }
+
+    /**
+     * Arguments written {@code name = value}: {@code argNames.get(i)} names {@code args.get(i)}.
+     */
+    public boolean named() {
+      return !argNames.isEmpty();
+    }
+  }
 
   /** {@code (call accessor)* call} - a standalone chain of calls not hanging off a prior expr. */
   record FuncChain(List<Call> calls, List<Accessor> connectors) implements Expr {}

@@ -1431,6 +1431,65 @@ class RustCompilerGoldenTest {
   }
 
   @Test
+  void validatesCallsFromLogicBlocks() {
+    record Case(String source, String expectedError) {}
+    String lib =
+        "import vajram max from lang.math;\nimport vajram round from lang.math;\n"
+            + "vajram twice(x: int64) out `now int64? { { x + x } }\n"
+            + "`bindInputsBy(POS) vajram add2(a: int64, b: int64) out `now int64? { { a + b } }\n"
+            + "vajram slow(x: string) out string { ~{ yield x; } }\n"
+            + "vajram* write(x: string) out `now string { { x } }\n"
+            + "vajram hidden(x: string) out `now string permit callers nobody { { x } }\n";
+    for (Case testCase :
+        List.of(
+            new Case(lib + "vajram v(a: int64) out `now int64? { { twice(x = a) } }\n", null),
+            new Case(lib + "vajram v(a: int64) out `now int64? { { add2(a, 1) } }\n", null),
+            new Case(lib + "vajram v(a: float64) out `now int64 { { max(1, round(a)) } }\n", null),
+            new Case(
+                lib + "vajram v(a: int64) out `now int64? { { twice(a) } }\n",
+                "binds its inputs by name"),
+            new Case(
+                lib + "vajram v(a: int64) out `now int64? { { add2(a = a; b = 1) } }\n",
+                "binds its inputs by position"),
+            new Case(
+                lib + "vajram v(a: int64) out `now int64? { { add2(a) } }\n",
+                "takes 2 argument(s)"),
+            new Case(
+                lib + "vajram v(a: int64) out `now int64? { { twice(y = a) } }\n",
+                "has no input 'y'"),
+            new Case(
+                lib + "vajram v(a: string) out string { ~{ yield slow(x = a); } }\n",
+                "is not `now"),
+            new Case(
+                lib + "vajram v(a: string) out `now string { { write(x = a) } }\n",
+                "has an effect"),
+            new Case(
+                lib + "vajram v(a: string) out `now string { { hidden(x = a) } }\n",
+                "does not permit"),
+            new Case(
+                lib + "vajram v(a: string) out `now string { { println(a) } }\n",
+                "is not a vajram"),
+            new Case(
+                lib + "vajram v(a: int64) out `now int64 { { round(a) } }\n", "rounds a float"),
+            new Case(
+                lib + "vajram v(a: int64, b: int32) out `now int64 { { max(a, b) } }\n",
+                "same type"),
+            new Case(
+                "vajram p(x: int64) out `now int64 { { q(x = x) } }\n"
+                    + "vajram q(x: int64) out `now int64 { { p(x = x) } }\n",
+                "cannot be recursive"))) {
+      var diagnostics = diagnoseSource("package test;\n" + testCase.source());
+      if (testCase.expectedError() == null) {
+        assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
+      } else {
+        assertThat(diagnostics.all().toString())
+            .as(testCase.source())
+            .contains(testCase.expectedError());
+      }
+    }
+  }
+
+  @Test
   void validatesOperators() {
     record Case(String source, String expectedError) {}
     String leaf = "vajram leaf(x: int64) out `now int64 { { x } }\n";

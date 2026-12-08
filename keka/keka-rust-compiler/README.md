@@ -58,6 +58,14 @@ Operators are checked where Keka knows both operand types (`OperatorValidator`, 
 - `` `idempotent `` is allowed only on a vajram with an effect, never with a mutable input, and not when it depends on a non-idempotent effect. `` `pure `` vajrams have no effect, call only pure vajrams (of the system vajrams, `concatStrings`), and inject only value models.
 - The Rust backend has no dedup, caching or retries yet, so effect levels are checked but do not change the generated code.
 
+## Calling Vajrams From Logic Blocks
+
+A bare `f(...)` in a field, resolver or output block always calls a vajram; code in Rust is reachable only as a method (`x.f(...)`). `InlineCallValidator` checks that the callee is `now`, has no effect, permits the caller, is not part of a cycle of such calls, and is called the way it binds its inputs: by name (`f(a = 1; b = x)`, the default) or by position (`f(1, x)`, for a vajram declared `` `bindInputsBy(POS) ``).
+
+- A source vajram is called synchronously with a batch of one: `<module>::call(vec![Inputs { ... }], _arena, _context)`. Its result is cloned out of the arena; an errable callee gives a `Result` (`T?`).
+- `max`, `min` and `round` (imported from `lang.math`) lower to native `max`/`min` and `f64::round`. `round` returns an `int64`.
+- Dependency invocations still bind by name.
+
 ## Other Translation Rules
 
 - `T?` maps to `Result<T, VajramError>` internally and `Result<&'a T, VajramError>` at a Vajram boundary.

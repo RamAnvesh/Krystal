@@ -120,3 +120,90 @@ pub mod brier_score {
         __out
     }
 }
+
+pub mod circle_weight {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct CircleWeightInputs<'i> {
+        pub trustProduct: &'i f64,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<CircleWeightInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a i64> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a i64> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({
+                _arena.alloc(crate::keka_rt::v::<i64, _>(1).max(crate::keka_rt::v::<i64, _>(
+                    (crate::keka_rt::v::<f64, _>((crate::keka_rt::v::<f64, _>(_inputs.trustProduct) / crate::keka_rt::v::<f64, _>(10.0))).round() as i64),
+                )))
+            });
+        }
+        __out
+    }
+}
+
+pub mod clamp_rating {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct ClampRatingInputs<'i> {
+        pub rating: &'i i64,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<ClampRatingInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a i64> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a i64> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({ _arena.alloc(crate::keka_rt::v::<i64, _>(0).max(crate::keka_rt::v::<i64, _>(crate::keka_rt::v::<i64, _>(_inputs.rating).min(crate::keka_rt::v::<i64, _>(10))))) });
+        }
+        __out
+    }
+}
+
+pub mod clamped_is_valid {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct ClampedIsValidInputs<'i> {
+        pub rating: &'i i64,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<ClampedIsValidInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({
+                _arena.alloc(
+                    (*crate::keka_samples::math::operators::is_valid_confidence::call(
+                        vec![crate::keka_samples::math::operators::is_valid_confidence::IsValidConfidenceInputs {
+                            confidence: <_ as std::borrow::Borrow<i64>>::borrow(
+                                &((*crate::keka_samples::math::operators::clamp_rating::call(
+                                    vec![crate::keka_samples::math::operators::clamp_rating::ClampRatingInputs {
+                                        rating: <_ as std::borrow::Borrow<i64>>::borrow(&(_inputs.rating)),
+                                    }],
+                                    _arena,
+                                    _context,
+                                )
+                                .into_iter()
+                                .next()
+                                .unwrap())
+                                .clone()),
+                            ),
+                        }],
+                        _arena,
+                        _context,
+                    )
+                    .into_iter()
+                    .next()
+                    .unwrap())
+                    .clone(),
+                )
+            });
+        }
+        __out
+    }
+}

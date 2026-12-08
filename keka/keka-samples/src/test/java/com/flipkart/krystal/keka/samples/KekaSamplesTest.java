@@ -62,6 +62,10 @@ class KekaSamplesTest {
     assertThat(runVajram("safeRatio", "--total", "10", "--count", "0")).isEqualTo("0");
     assertThat(runVajram("safeRatio", "--total", "10", "--count", "3")).isEqualTo("3");
     assertThat(runVajram("brierScore")).isEqualTo("0.0625");
+    assertThat(runVajram("circleWeight", "--trustProduct", "47.0")).isEqualTo("5");
+    assertThat(runVajram("circleWeight", "--trustProduct", "3.0")).isEqualTo("1");
+    assertThat(runVajram("clampedIsValid", "--rating", "0")).isEqualTo("false");
+    assertThat(runVajram("clampedIsValid", "--rating", "15")).isEqualTo("true");
   }
 
   @Test

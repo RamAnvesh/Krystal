@@ -805,11 +805,11 @@ A resolver, a field or an `out` block may call a vajram as an expression, within
 { greeting(name = user; formal = true) }
 ```
 
-A vajram can instead bind its inputs by position, declared with `` `inputs(bindBy = POS) ``. Every caller then passes
+A vajram can instead bind its inputs by position, declared with `` `bindInputsBy(POS) ``. Every caller then passes
 its arguments in declared input order, and that order becomes part of the vajram's contract:
 
 ```keka
-`pure `inputs(bindBy = POS)
+`pure `bindInputsBy(POS)
 vajram max(a: int64, b: int64) out `now int64 { ... }
 
 { max(1, score) }

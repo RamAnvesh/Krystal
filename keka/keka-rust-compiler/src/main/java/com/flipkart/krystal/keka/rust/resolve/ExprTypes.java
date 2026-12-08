@@ -12,6 +12,8 @@ import com.flipkart.krystal.keka.rust.ast.OutputBlock;
 import com.flipkart.krystal.keka.rust.ast.Statement;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
 import com.flipkart.krystal.keka.rust.ast.VajramDef;
+import com.flipkart.krystal.keka.rust.ast.VajramFile;
+import com.flipkart.krystal.keka.rust.system.MathFunction;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,10 +33,21 @@ public final class ExprTypes {
   private static final Set<String> FLOATS = Set.of("float", "float32", "float64", "double");
 
   private final @Nullable SymbolTable table;
+  private final List<VajramFile.ImportDecl> imports;
   private final Map<String, TypeRef> names = new HashMap<>();
 
+  public ExprTypes(@Nullable SymbolTable table, VajramFile file) {
+    this(table, file.vajram(), file.imports());
+  }
+
   public ExprTypes(@Nullable SymbolTable table, VajramDef vajram) {
+    this(table, vajram, List.of());
+  }
+
+  private ExprTypes(
+      @Nullable SymbolTable table, VajramDef vajram, List<VajramFile.ImportDecl> imports) {
     this.table = table;
+    this.imports = imports;
     for (InputDecl input : vajram.inputs()) {
       names.put(input.name(), input.type());
     }
@@ -56,6 +69,10 @@ public final class ExprTypes {
         }
       }
     }
+  }
+
+  public List<VajramFile.ImportDecl> imports() {
+    return imports;
   }
 
   public static boolean isInteger(@Nullable TypeRef type) {
@@ -128,6 +145,9 @@ public final class ExprTypes {
     if (expr instanceof Expr.NewModel newModel) {
       return TypeRef.simple(newModel.name());
     }
+    if (expr instanceof Expr.FuncChain chain && chain.calls().size() == 1) {
+      return typeOfBareCall(chain.calls().get(0));
+    }
     if (expr instanceof Expr.MemberAccess access && access.accessor() == Accessor.DOT) {
       TypeRef target = typeOf(access.target());
       ModelDef model = target == null || table == null ? null : table.model(target.name());
@@ -140,6 +160,33 @@ public final class ExprTypes {
       }
     }
     return null;
+  }
+
+  /**
+   * A bare call is a call to a vajram: its declared output, errable ({@code T?}) when the callee
+   * is. {@code max} and {@code min} return their operands' type; {@code round} returns an {@code
+   * int64}.
+   */
+  public @Nullable TypeRef typeOfBareCall(Expr.Call call) {
+    if (call.isNew() || call.isSpecial()) {
+      return null;
+    }
+    var math = MathFunction.lookup(call.name(), imports);
+    if (math.isPresent()) {
+      if (math.get() == MathFunction.ROUND) {
+        return TypeRef.simple("int64");
+      }
+      if (call.args().size() != 2) {
+        return null;
+      }
+      return operandType(new Expr.BinaryOp(call.args().get(0), "max", call.args().get(1)));
+    }
+    VajramFile callee = table == null ? null : table.lookup(call.name());
+    if (callee == null) {
+      return null;
+    }
+    TypeRef output = withoutCompletion(callee.vajram().outputType());
+    return table.isErrable(callee) ? errable(output) : output;
   }
 
   private static TypeRef withoutCompletion(TypeRef type) {

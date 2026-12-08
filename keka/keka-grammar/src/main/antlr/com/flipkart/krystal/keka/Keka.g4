@@ -89,7 +89,8 @@ annotation: BACKTICK ID annotation_param_list?;
 
 annotation_param_list : '(' ((annotation_arg COMMA)* annotation_arg COMMA?)? ')' ;
 
-annotation_arg: ID ASSIGN annotation_value;
+// An argument is named (`table(name = "x")`), or a single unnamed value (`bindInputsBy(POS)`).
+annotation_arg: (ID ASSIGN)? annotation_value;
 
 // Annotation arguments and parameter defaults must be compile-time constants, since compiler plugins
 // read them before anything runs: literals, arrays, `+`/`mul` over constants, and named constants
@@ -191,9 +192,9 @@ expr: var_use
     | expr NOT? op=IS_EQ expr
     | expr op=AND expr
     | expr op=OR expr
+    | new_model
     | HASH? func_call_in_output_logic
     | NEW HASH? func_call_in_output_logic
-    | new_model
     | grouper
     | array_expr
     ;
@@ -213,7 +214,11 @@ func_call_in_output_logic: ID ( param_list | annotated_delegatable_logic_block )
 
 func_call: ID (param_list | annotated_logic_block );
 
-param_list : '(' ((expr COMMA)* expr COMMA?)? ')' ;
+// Arguments are named (`f(a = 1; b = x)`, the default) or positional (`f(1, x)`, for a vajram declared
+// `bindInputsBy(POS) and for methods); a call never mixes the two.
+param_list : '(' (named_arg (SEMI named_arg)* SEMI? | (expr COMMA)* expr COMMA?)? ')' ;
+
+named_arg : ID ASSIGN expr ;
 
 NOT : 'not' ;
 ASSIGN : '=' ;

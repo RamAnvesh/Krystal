@@ -42,6 +42,7 @@ public final class Resolver {
     OwnershipValidator.validate(files, table, diagnostics);
     OperatorValidator.validate(files, table, diagnostics);
     EffectValidator.validate(files, table, diagnostics);
+    InlineCallValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
       VajramDef vajram = file.vajram();
       Map<String, Boolean> facetFanout = new HashMap<>();
@@ -318,7 +319,7 @@ public final class Resolver {
     checkCallerPermitted(caller, callee, invocation.location(), diagnostics);
   }
 
-  private static void checkCallerPermitted(
+  static void checkCallerPermitted(
       VajramFile caller, VajramFile callee, SourceLocation location, Diagnostics diagnostics) {
     if (callee.vajram().callers() instanceof Callers.Named named
         && named.callers().stream()

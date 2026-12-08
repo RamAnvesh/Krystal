@@ -315,7 +315,8 @@ public final class AstBuilder {
             .map(
                 argument ->
                     new VajramAnnotation.Argument(
-                        argument.ID().getText(), toAnnotationValue(argument.annotation_value())))
+                        argument.ID() == null ? VajramAnnotation.VALUE : argument.ID().getText(),
+                        toAnnotationValue(argument.annotation_value())))
             .toList());
   }
 
@@ -551,7 +552,8 @@ public final class AstBuilder {
     List<Expr> args = ctx.param_list() == null ? List.of() : toArgs(ctx.param_list());
     Expr.LambdaBody lambda =
         ctx.annotated_logic_block() == null ? null : toLambdaBody(ctx.annotated_logic_block());
-    return new Expr.Call(ctx.ID().getText(), args, lambda, false, false);
+    return new Expr.Call(
+        ctx.ID().getText(), args, lambda, false, false, argNames(ctx.param_list()));
   }
 
   private Expr.LambdaBody toLambdaBody(Annotated_logic_blockContext ctx) {
@@ -575,11 +577,21 @@ public final class AstBuilder {
     if (isSpecial) {
       checkGrouperName(ctx.ID().getText(), ctx);
     }
-    return new Expr.Call(ctx.ID().getText(), args, lambda, isNew, isSpecial);
+    return new Expr.Call(
+        ctx.ID().getText(), args, lambda, isNew, isSpecial, argNames(ctx.param_list()));
   }
 
   private List<Expr> toArgs(Param_listContext ctx) {
+    if (!ctx.named_arg().isEmpty()) {
+      return ctx.named_arg().stream().map(arg -> toExpr(arg.expr())).toList();
+    }
     return ctx.expr().stream().map(this::toExpr).toList();
+  }
+
+  private static List<String> argNames(@Nullable Param_listContext ctx) {
+    return ctx == null
+        ? List.of()
+        : ctx.named_arg().stream().map(arg -> arg.ID().getText()).toList();
   }
 
   private Expr.FuncChain toFuncChain(Func_chainContext ctx) {

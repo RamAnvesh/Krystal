@@ -29,7 +29,7 @@ final class OperatorValidator {
     this.file = file;
     this.table = table;
     this.diagnostics = diagnostics;
-    this.types = new ExprTypes(table, file.vajram());
+    this.types = new ExprTypes(table, file);
   }
 
   static void validate(List<VajramFile> files, SymbolTable table, Diagnostics diagnostics) {

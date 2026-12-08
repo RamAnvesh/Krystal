@@ -2,12 +2,15 @@ package com.flipkart.krystal.keka.rust.codegen;
 
 import com.flipkart.krystal.keka.rust.ast.Accessor;
 import com.flipkart.krystal.keka.rust.ast.Expr;
+import com.flipkart.krystal.keka.rust.ast.InputDecl;
 import com.flipkart.krystal.keka.rust.ast.ModelDef;
 import com.flipkart.krystal.keka.rust.ast.Statement;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
+import com.flipkart.krystal.keka.rust.ast.VajramFile;
 import com.flipkart.krystal.keka.rust.ast.YieldStatement;
 import com.flipkart.krystal.keka.rust.resolve.ExprTypes;
 import com.flipkart.krystal.keka.rust.resolve.SymbolTable;
+import com.flipkart.krystal.keka.rust.system.MathFunction;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -249,13 +252,13 @@ public final class ExprEmitter {
             + emit(first.args().get(0))
             + ") as usize).collect::<String>()";
       }
-      return emit(c.target()) + connector(c.accessor()) + emitChain(c.call());
+      return emit(c.target()) + connector(c.accessor()) + emitChain(c.call(), false);
     } else if (expr instanceof Expr.GrouperRef g) {
       return identifier(g.name()) + "_key";
     } else if (expr instanceof Expr.Call c) {
       return emitCall(c);
     } else if (expr instanceof Expr.FuncChain fc) {
-      return emitChain(fc);
+      return emitChain(fc, true);
     } else if (expr instanceof Expr.NewModel n) {
       return emitNewModel(n.name(), n.arguments());
     }
@@ -406,14 +409,104 @@ public final class ExprEmitter {
     return (accessor.hasSoon() ? ".await" : "") + ".";
   }
 
-  private String emitChain(Expr.FuncChain chain) {
+  /** {@code standalone}: the chain starts with a bare call, not a method on a preceding value. */
+  private String emitChain(Expr.FuncChain chain, boolean standalone) {
     List<Expr.Call> calls = chain.calls();
     List<Accessor> connectors = chain.connectors();
-    StringBuilder sb = new StringBuilder(emitCall(calls.get(0)));
+    String bare = standalone ? emitBareCall(calls.get(0)) : null;
+    StringBuilder sb = new StringBuilder(bare != null ? bare : emitCall(calls.get(0)));
     for (int i = 1; i < calls.size(); i++) {
       sb.append(connector(connectors.get(i - 1))).append(emitCall(calls.get(i)));
     }
     return sb.toString();
+  }
+
+  /**
+   * A bare call from a logic block calls a vajram: a {@code lang.math} function lowers to a native
+   * operation; any other vajram to a synchronous batch-of-one call of its generated {@code call},
+   * whose result is cloned out of the arena (a {@code Result} when the callee is errable). Null
+   * when the call is not a vajram call.
+   */
+  private @Nullable String emitBareCall(Expr.Call call) {
+    if (types == null || symbolTable == null || call.isNew() || call.isSpecial()) {
+      return null;
+    }
+    var math = MathFunction.lookup(call.name(), types.imports());
+    if (math.isPresent() && call.args().size() == math.get().arity()) {
+      if (math.get() == MathFunction.ROUND) {
+        TypeRef argument = types.typeOf(call.args().get(0));
+        String rust =
+            argument == null ? "f64" : TypeMapper.toRustValueType(ExprTypes.plain(argument));
+        return "(crate::keka_rt::v::<"
+            + rust
+            + ", _>("
+            + emit(call.args().get(0))
+            + ").round() as i64)";
+      }
+      TypeRef type = types.typeOfBareCall(call);
+      String method = math.get() == MathFunction.MAX ? "max" : "min";
+      if (type == null) {
+        return "("
+            + emit(call.args().get(0))
+            + ")."
+            + method
+            + "("
+            + emit(call.args().get(1))
+            + ")";
+      }
+      String rust = TypeMapper.toRustValueType(ExprTypes.plain(type));
+      return "crate::keka_rt::v::<"
+          + rust
+          + ", _>("
+          + emit(call.args().get(0))
+          + ")."
+          + method
+          + "(crate::keka_rt::v::<"
+          + rust
+          + ", _>("
+          + emit(call.args().get(1))
+          + "))";
+    }
+    VajramFile callee = symbolTable.lookup(call.name());
+    if (callee == null) {
+      return null;
+    }
+    List<InputDecl> inputs = callee.vajram().inputs();
+    StringBuilder fields = new StringBuilder();
+    for (int i = 0; i < inputs.size(); i++) {
+      InputDecl input = inputs.get(i);
+      Expr value = null;
+      if (call.named()) {
+        int at = call.argNames().indexOf(input.name());
+        value = at < 0 ? null : call.args().get(at);
+      } else if (i < call.args().size()) {
+        value = call.args().get(i);
+      }
+      if (value == null) {
+        continue;
+      }
+      String rust = TypeMapper.toRustValueType(input.type());
+      fields
+          .append(identifier(input.name()))
+          .append(": <_ as std::borrow::Borrow<")
+          .append(rust)
+          .append(">>::borrow(&(")
+          .append(emit(value))
+          .append(")), ");
+    }
+    String module = RustEmitter.calleeModule(callee, call.name());
+    String result =
+        module
+            + "::call(vec!["
+            + module
+            + "::"
+            + Naming.capitalize(callee.vajram().name())
+            + "Inputs { "
+            + fields
+            + "}], _arena, _context).into_iter().next().unwrap()";
+    return symbolTable.isErrable(callee)
+        ? "(" + result + ").map(|__v| (*__v).clone())"
+        : "(*" + result + ").clone()";
   }
 
   private String emitCall(Expr.Call call) {

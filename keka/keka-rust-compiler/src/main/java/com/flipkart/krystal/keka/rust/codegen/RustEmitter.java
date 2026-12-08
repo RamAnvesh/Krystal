@@ -211,7 +211,7 @@ public final class RustEmitter {
             .map(RustEmitter::facetName)
             .collect(Collectors.toSet());
     currentErrable = symbolTable.isErrable(file);
-    currentTypes = new ExprTypes(symbolTable, vajram);
+    currentTypes = new ExprTypes(symbolTable, file);
     propagating = computePropagating(vajram, facetNames);
     ExprEmitter exprs =
         new ExprEmitter(
@@ -1047,7 +1047,7 @@ public final class RustEmitter {
     return "{ let mut _oks = Vec::new(); let mut _first_err = None; for _r in _group { match _r { Ok(_v) => _oks.push(_v), Err(_e) => { _first_err.get_or_insert(_e); } } } match (_oks.is_empty(), _first_err) { (true, Some(_e)) => Err(_e), _ => Ok(_oks) } }";
   }
 
-  private static String calleeModule(@Nullable VajramFile callee, String vajramName) {
+  static String calleeModule(@Nullable VajramFile callee, String vajramName) {
     if (callee == null) {
       return Naming.toSnakeCase(vajramName);
     }
