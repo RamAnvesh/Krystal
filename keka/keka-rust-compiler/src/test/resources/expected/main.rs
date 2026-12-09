@@ -1891,6 +1891,40 @@ fn main() {
             };
             println!("{}", _output);
         }
+        "settingIsForbidden" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for settingIsForbidden", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::setting_is_forbidden::call(
+                vec![keka_samples::errors::error_handling::setting_is_forbidden::SettingIsForbiddenInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for settingIsForbidden");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "transfer" => {
             for _input in _inputs.keys() {
                 if !["account"].contains(&_input.as_str()) {

@@ -141,7 +141,8 @@ public final class SymbolTable {
         continue;
       }
       String name = ModelDef.inlineVariantName(union.name(), variant.name());
-      ModelDef model = new ModelDef(name, kind, variant.fields(), variant.location());
+      ModelDef model =
+          new ModelDef(name, kind, variant.fields(), null, variant.location(), union.isError());
       ModelFile synthetic =
           new ModelFile(
               file.sourcePath(),

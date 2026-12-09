@@ -250,7 +250,7 @@ vajram transfer(...) out void~ {
 |----------------------------------------------------------------------|---------|
 | The block completes normally                                         | Normal  |
 | An error is handled (`T?`) and the code continues                    | Normal  |
-| `throw`                                                              | Failure |
+| `err new E(...);` (failing with an error)                            | Failure |
 | A dependency declared as plain `T` fails, and the failure propagates | Failure |
 | The block is cancelled (a losing hedged attempt, a passed deadline)  | Failure |
 
@@ -882,7 +882,7 @@ area: float64 = if (shape isa
       is the union of those variants. A catch-all is the last arm, and makes the `if` exhaustive.
     * Binding a variant with no fields (other than to `_`), or binding with `not isa`, is a compile error.
 * **`else` is required** unless the `if` is exhaustive, also when the `if`'s value is not used (a guard is written
-  `if (amount lt 0) { throw new Negative(amount = amount); } else { }`). An `if` is exhaustive only when its operator
+  `if (amount lt 0) { err new Negative(amount = amount); } else { }`). An `if` is exhaustive only when its operator
   is `isa` (not negated) and its arms cover every variant of the subject, or it has a catch-all. Then `else` would never run, so writing it is a compile
   error, and so is any other arm that can never match (a variant named twice). Adding a variant to a union therefore
   breaks every exhaustive `if` over it until the new variant is handled.
@@ -892,7 +892,7 @@ area: float64 = if (shape isa
   may give one of its variants (see [Flattening and conversion](#flattening-and-conversion)).
 * **Errable subjects.** An errable (`T?`) subject is written `x?` and handled as described in
   [Handling errors with `if`](#handling-errors-with-if). Without the `?`, an errable subject is a compile error.
-* **Failure.** A `throw` in a block fails the element, so the vajram must be errable. A `throw` cannot be in a
+* **Failure.** An `err` statement in a block fails the element, so the vajram must be errable. It cannot be in a
   dependency's resolver (as for integer arithmetic, see [Integer arithmetic in resolvers](#integer-arithmetic-in-resolvers)).
 * **Must-consume values.** `isa` only borrows the subject. A binding cannot move a must-consume value out of the
   union. Every arm must leave each must-consume value in the same state (see [Paths](#paths)).
@@ -1023,7 +1023,7 @@ A vajram is *errable* if it declares its output as `out T?` (an errable now vajr
 vajram is inherently errable, and an output type takes either `?` or `~`/`~~`, never both. Errability is never inferred
 from anything else.
 
-* A now vajram without `?` (`out T`) is non-errable. It has no local errors: a `throw` in it is a compile error. It can
+* A now vajram without `?` (`out T`) is non-errable. It has no local errors: an `err` statement in it is a compile error. It can
   still fail with a [nonlocal error](#nonlocal-errors).
 * A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its
   output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
@@ -1040,7 +1040,7 @@ An error is a value. What a vajram can fail with is part of its type, as its out
 
 There are two kinds of error:
 
-* **Local errors** arise at a point in the code: a `throw`, a division by zero, an index out of bounds, an overflow, a
+* **Local errors** arise at a point in the code: an `err` statement, a division by zero, an index out of bounds, an overflow, a
   passed deadline on a delegated call. Every local error a vajram can fail with is in its
   [error domain](#error-domains), and callers must handle or propagate it.
 * **Nonlocal errors** arise from the state of the whole program, not from the code where they surface: running out of
@@ -1103,15 +1103,16 @@ vajram findUser(id: string) out User? permit callers public { ... }      // publ
   `` `union err AccountErrors { NotFound; StatementError; Frozen(); } ``, then `out Account~<AccountErrors>`.
 * A domain is allowed only on an errable type (`?`, `~` or `~~`). It does not make a type errable: errability is still
   declared only by `?` or `~`/`~~`.
-* `err` is a keyword. It declares an error model, is the type of any error, and opens the error arms of an
-  [`if`](#handling-errors-with-if).
+* `err` is a keyword. It declares an error model, is the type of any error, opens the error arms of an
+  [`if`](#handling-errors-with-if), and fails the element (`err new NotFound(id = x);`, see
+  [Failing with an error](#failing-with-an-error)).
 
 **What is in the domain.** A vajram's domain is the union of:
 
-1. **Its body's errors:** the types of the errors it throws; the errors of the operations it uses (integer `div`, an
+1. **Its body's errors:** the types of the errors it fails with (`err` statements); the errors of the operations it uses (integer `div`, an
    index out of bounds, overflow); the domains of its propagating dependency facets (declared plain `T`, or `T...` over
    a fanout); the domains of errable inline calls left unhandled; and the domain of the vajram its output delegates to.
-   A handled facet (`T?`) adds nothing, unless its error is thrown again.
+   A handled facet (`T?`) adds nothing, unless its error is raised again.
 2. **Its completion's errors:** a soon or later vajram adds the errors of its
    [delegation mode](#errors-added-by-delegation). They are never written, and are in the domain whatever is written:
    `out T~<>` fails only with its delegation errors.
@@ -1186,15 +1187,18 @@ resumed from stored state. They are drawn from what the established task systems
 
 * For now, every error added by delegation is local: callers must handle or propagate it.
 
-#### Throwing
+#### Failing with an error
 
-`throw` takes an error value: `throw new StatementError.Invalid(field = "rating"; reason = "out of range");`.
+An `err` statement fails the element with an error value:
+`err new StatementError.Invalid(field = "rating"; reason = "out of range");`. There is no `throw`.
 
-* The value's type must be an error model. `throw "message"` is a compile error.
-* `throw` fails the element. It is a compile error in a non-errable vajram and in a dependency's resolver.
-* A bound error can be thrown again: `throw e`. Its type joins the domain.
-* Errors that the language raises (the tables above, and nonlocal errors) cannot be constructed or thrown by user code,
-  except that a bound one can be thrown again.
+* The value's type must be an error model. `err "message";` is a compile error. A new error is written with `new`, as
+  any model is.
+* It fails the element. It is a compile error in a non-errable vajram and in a dependency's resolver.
+* A bound error can be raised again: `err e;`. Its type joins the domain.
+* `err` at the start of a statement fails; at the top of a file it declares an error model (`err NotFound(id: string)`).
+* Errors that the language raises (the tables above, and nonlocal errors) cannot be constructed or raised by user code,
+  except that a bound one can be raised again.
 
 #### Nonlocal errors
 
@@ -1241,7 +1245,7 @@ msg: string = if (r? isa
     i: StatementError.Invalid) { i.field + ": " + i.reason }
     _: StatementError.TooLate) { "too late" }
     _: DeadlineExceeded) { "slow; try again" }
-    e) { throw e; }                          // every other error
+    e) { err e; }                            // every other error
   }
   s: Statement) { s.text }
   nil) { "" };
@@ -1251,8 +1255,8 @@ msg: string = if (r? isa
   union, value arms name its variants. `v)` with no type takes the whole value, of type `T`.
 * **The `err` group** holds the error arms, written the same way: `n: NotFound)` binds an error of that model,
   `_: TooLate)` matches without binding, `e)` and `_)` are a catch-all for every error the arms before them did not
-  name, local or nonlocal. A catch-all's binding has the union of those errors as its type, so `e) { throw e; }`
-  rethrows exactly the remaining domain. A named model is a variant of the subject's domain, a union flattened into
+  name, local or nonlocal. A catch-all's binding has the union of those errors as its type, so `e) { err e; }`
+  raises exactly the remaining domain again. A named model is a variant of the subject's domain, a union flattened into
   it (`e: StatementError)`), or a nonlocal error. An `if` has at most one `err` group.
 * **`nil)`** matches an absent value. `nil` is a keyword.
 * An unused binding must be written `_`, for values and errors alike.
@@ -1260,10 +1264,10 @@ msg: string = if (r? isa
   `err` group covers the domain when it names every variant or has a catch-all. Nonlocal errors are not needed for
   this; those not named propagate. An exhaustive `if` has no `else`. A non-exhaustive `if` handles in its `else`
   everything its arms do not name: the value, `nil`, and every error, local or nonlocal.
-* Since the body errors of a non-`public` callee are inferred, adding a `throw`, or an operation that can fail, to a
+* Since the body errors of a non-`public` callee are inferred, adding an `err` statement, or an operation that can fail, to a
   callee breaks exhaustive `if`s over it in the same compilation unit until the new error is handled. A `public`
   callee's domain changes only when its author changes the contract.
-* An arm's block may `throw`, including the bound error: handling an error and raising another one maps the error into
+* An arm's block may fail with `err`, including with the bound error: handling an error and raising another one maps the error into
   the vajram's own domain.
 * The other [rules for `if`](#conditionals-if) apply. An `err` group and `nil)` are allowed only with an `x?` subject.
 
@@ -1314,7 +1318,7 @@ A vajram is always invoked with a vector (batch) of inputs - one logical call pe
 produced by a fanout (`...dep(x =... list)`). **A failure is always limited to the element(s) of the vector that caused
 it**; other elements are never affected.
 
-* An errable vajram yields one result-or-error per input element. `throw` in an errable vajram fails only the element
+* An errable vajram yields one result-or-error per input element. An `err` statement in an errable vajram fails only the element
   being processed.
 * **Auto-propagation.** If a dependency facet declared as plain `T` fails for element i, then every facet computed from
   it, and the vajram's own output, also fail for element i with that same error. So the error travels up the call chain

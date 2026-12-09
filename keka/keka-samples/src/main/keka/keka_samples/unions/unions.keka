@@ -112,15 +112,18 @@ vajram trustLabel(score: int64)
   { label }
 }
 
-// A plain condition, and a guard: an `if` whose `throw` fails the element. Prints "in range", or
-// fails for a rating out of range.
+// An error model: declared with `err` in place of `model`. It is always a value model.
+err OutOfRange(rating: int64)
+
+// A plain condition, and a guard: an `if` whose `err new ...;` fails the element with an error
+// model's value. Prints "in range", or fails with OutOfRange for a rating out of range.
 vajram checkRating(rating: int64)
     out string~
     permit callers `outsideProcess public {
   verdict: string = if (rating ge 0 and rating le 10) {
     "in range"
   } else {
-    throw "rating " + rating + " is out of range";
+    err new OutOfRange(rating = rating);
   };
 
   { verdict }

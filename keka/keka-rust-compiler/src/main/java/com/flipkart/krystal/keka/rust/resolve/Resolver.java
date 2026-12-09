@@ -43,6 +43,7 @@ public final class Resolver {
     OwnershipValidator.validate(files, table, diagnostics);
     OperatorValidator.validate(files, table, diagnostics);
     ConditionalValidator.validate(files, table, diagnostics);
+    ErrorValidator.validate(files, table, diagnostics);
     EffectValidator.validate(files, table, diagnostics);
     InlineCallValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {
@@ -102,8 +103,8 @@ public final class Resolver {
   /**
    * A Vajram is errable iff it declares {@code out T?} or completes {@code ~}/{@code ~~} (see
    * {@link SymbolTable#isErrable}). A non-errable ({@code out T}) Vajram can't fail, so it can
-   * neither {@code throw} nor ignore the failure of an errable dependency: it must declare that
-   * facet {@code T?} and handle it.
+   * neither fail ({@code err new ...;}) nor ignore the failure of an errable dependency: it must
+   * declare that facet {@code T?} and handle it.
    */
   private static void checkErrability(VajramFile file, SymbolTable table, Diagnostics diagnostics) {
     VajramDef vajram = file.vajram();
@@ -111,14 +112,14 @@ public final class Resolver {
       return;
     }
     if (vajram.outputBlock() instanceof OutputBlock.Logic logic
-        && logic.body().statements().stream().anyMatch(Statement.Throw.class::isInstance)) {
+        && logic.body().statements().stream().anyMatch(Statement.Fail.class::isInstance)) {
       diagnostics.error(
           vajram.location(),
           "Vajram '"
               + vajram.name()
               + "' is non-errable ('out "
               + vajram.outputType().name()
-              + "') so it cannot 'throw' - declare 'out "
+              + "') so it cannot fail with 'err' - declare 'out "
               + vajram.outputType().name()
               + "?' or make it async");
     }

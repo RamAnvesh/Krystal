@@ -3,7 +3,7 @@ mod errable;
 mod error;
 mod same;
 pub use errable::{Errable, ErrableBatch};
-pub use error::{nil, VajramError};
+pub use error::{nil, DivideByZero, ErrModel, ErrValue, Overflow, Unknown, VajramError};
 pub use same::Same;
 
 /// One element of a `Call<_, T>...` fanout: a response paired with the request that produced it.
@@ -191,22 +191,22 @@ checked_int!(i32, i64, i128, u32, u64, u128);
 
 /// Integer `+`, `sub` and `mul`: overflow fails the element.
 pub fn add<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
-    a.checked_add_k(b).ok_or_else(|| VajramError::new("integer overflow in '+'"))
+    a.checked_add_k(b).ok_or_else(|| VajramError::of(Overflow))
 }
 
 pub fn sub<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
-    a.checked_sub_k(b).ok_or_else(|| VajramError::new("integer overflow in 'sub'"))
+    a.checked_sub_k(b).ok_or_else(|| VajramError::of(Overflow))
 }
 
 pub fn mul<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
-    a.checked_mul_k(b).ok_or_else(|| VajramError::new("integer overflow in 'mul'"))
+    a.checked_mul_k(b).ok_or_else(|| VajramError::of(Overflow))
 }
 
 /// Integer `div` and `rem` are errable: they fail on a zero divisor (and on overflow).
 pub fn div<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
-    a.checked_div_k(b).ok_or_else(|| VajramError::new("division by zero in 'div'"))
+    a.checked_div_k(b).ok_or_else(|| VajramError::of(DivideByZero))
 }
 
 pub fn rem<T: CheckedInt>(a: T, b: T) -> Result<T, VajramError> {
-    a.checked_rem_k(b).ok_or_else(|| VajramError::new("division by zero in 'rem'"))
+    a.checked_rem_k(b).ok_or_else(|| VajramError::of(DivideByZero))
 }

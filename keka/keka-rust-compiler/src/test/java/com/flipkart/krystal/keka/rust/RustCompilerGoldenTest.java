@@ -1176,7 +1176,6 @@ class RustCompilerGoldenTest {
                 "contains itself (A -> B -> A)"),
             new Case("`val model A(self: A?)\n" + vajram, "contains itself (A -> A)"),
             new Case("`val model A(children: List<A>)\n" + vajram, null),
-            new Case("`val model A(id: `idField string)\n" + vajram, "`idField was removed"),
             new Case("`val model A(m: Map<float64, string>)\n" + vajram, "must be hashable"),
             new Case(
                 "`val model A(x: string)\n`val model A(y: string)\n" + vajram,

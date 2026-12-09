@@ -5,7 +5,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Grammar rule {@code model_def}. A value model is compared field by field; an object model by
- * identity.
+ * identity. An error model ({@code error}, declared with {@code err} in place of {@code model}) is
+ * always a value model; a model declared inside an error union is an error model too.
  *
  * <p>A model written with a braced body is a tagged union: {@code variants} is non-null (and {@code
  * fields} empty). A model declared inside a union (an <i>inline variant</i>) is registered as a
@@ -16,14 +17,29 @@ public record ModelDef(
     List<VajramAnnotation> annotations,
     List<FieldDecl> fields,
     @Nullable List<Variant> variants,
-    SourceLocation location) {
+    SourceLocation location,
+    boolean error) {
 
   public ModelDef(
       String name,
       List<VajramAnnotation> annotations,
       List<FieldDecl> fields,
       SourceLocation location) {
-    this(name, annotations, fields, null, location);
+    this(name, annotations, fields, null, location, false);
+  }
+
+  public ModelDef(
+      String name,
+      List<VajramAnnotation> annotations,
+      List<FieldDecl> fields,
+      @Nullable List<Variant> variants,
+      SourceLocation location) {
+    this(name, annotations, fields, variants, location, false);
+  }
+
+  /** Whether this model is an error model: declared with {@code err}. Always a value model. */
+  public boolean isError() {
+    return error;
   }
 
   /**

@@ -180,7 +180,8 @@ public final class AstBuilder {
         ctx.annotation().stream().map(this::toVajramAnnotation).toList(),
         toModelFields(ctx.model_field_list()),
         variants,
-        loc(ctx));
+        loc(ctx),
+        ctx.ERR() != null);
   }
 
   private List<ModelDef.FieldDecl> toModelFields(@Nullable Model_field_listContext ctx) {
@@ -565,7 +566,7 @@ public final class AstBuilder {
               decl.ID().getText()),
           toExpr(stat.expr()));
     }
-    return new Statement.Throw(toExpr(ctx.throw_stat().expr()));
+    return new Statement.Fail(toExpr(ctx.err_stat().expr()));
   }
 
   private Expr.Call toFuncCall(Func_callContext ctx, boolean unused) {

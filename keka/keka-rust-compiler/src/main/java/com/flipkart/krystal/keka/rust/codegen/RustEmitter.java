@@ -70,7 +70,7 @@ public final class RustEmitter {
         field.value(),
         expr -> {
           if (expr instanceof Expr.If conditional && conditionalThrows(conditional)) {
-            found[0] = true; // a `throw` in a block fails the element
+            found[0] = true; // an `err` statement in a block fails the element
           }
           if (expr instanceof Expr.BinaryOp binary
               && (binary.operator().equals("+")
@@ -635,7 +635,7 @@ public final class RustEmitter {
       collectVarNames(a.value(), facetNames, out);
     } else if (statement instanceof Statement.Expression e) {
       collectVarNames(e.value(), facetNames, out);
-    } else if (statement instanceof Statement.Throw t) {
+    } else if (statement instanceof Statement.Fail t) {
       collectVarNames(t.value(), facetNames, out);
     }
   }
@@ -684,7 +684,7 @@ public final class RustEmitter {
       blocks.add(conditional.elseBlock());
     }
     return blocks.stream()
-        .anyMatch(block -> block.statements().stream().anyMatch(Statement.Throw.class::isInstance));
+        .anyMatch(block -> block.statements().stream().anyMatch(Statement.Fail.class::isInstance));
   }
 
   private static List<Expr> conditionalParts(Expr.If conditional) {
@@ -710,7 +710,7 @@ public final class RustEmitter {
         parts.add(assign.value());
       } else if (statement instanceof Statement.Expression expression) {
         parts.add(expression.value());
-      } else if (statement instanceof Statement.Throw thrown) {
+      } else if (statement instanceof Statement.Fail thrown) {
         parts.add(thrown.value());
       }
     }
@@ -808,7 +808,8 @@ public final class RustEmitter {
       w.line("let mut __out: Vec<" + elemType + "> = Vec::with_capacity(__n);");
       String body =
           exprs.emitOwnedBlockBody(logic.body().statements(), logic.body().yield(), errable);
-      // A labeled block lets `throw` (or a failed facet) fail just this input, not the whole batch.
+      // A labeled block lets an `err` statement (or a failed facet) fail just this input, not the
+      // whole batch.
       w.line(
           "for __i in 0..__n { "
               + (errable

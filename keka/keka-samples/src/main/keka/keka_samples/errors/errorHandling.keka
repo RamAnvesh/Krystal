@@ -9,10 +9,42 @@ vajram succeed(input: string) out string {{
   yield input;
 }}
 
+// Errors are models, declared with `err`. `err new ...;` fails the element with one.
+err Boom()
+
 vajram failAlways(input: string) out string? {{
-  throw "boom";
+  err new Boom();
   yield input;
 }}
+
+// An error union lists error models, and declares some inline.
+`union err SettingError {
+  Boom;
+  Forbidden(key: string);
+}
+
+// Fails with SettingError.Forbidden for the key "secret".
+vajram readSetting(key: string) out string? {
+  value: string = if (key eq "secret") {
+    err new SettingError.Forbidden(key = key);
+  } else {
+    "value of " + key
+  };
+
+  { value }
+}
+
+// A handled facet receives the error as a value. Prints true for --key secret, false otherwise.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=settingIsForbidden -PvajramArgs="--key secret"
+vajram settingIsForbidden(key: string)
+    out bool
+    permit callers `outsideProcess public {
+  setting: string? = readSetting(key = key);
+
+  { setting?errorPresent() }
+}
 
 // Fails for a missing file only; succeeds with the file's contents otherwise.
 vajram readOrFail(path: string) out string~ {

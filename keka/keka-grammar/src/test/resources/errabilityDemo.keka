@@ -41,7 +41,7 @@ vajram errabilityDemo() out void {
     test?errorAbsent();   // returns true
     test?error();         // returns nil
 
-    error: string? = err("test error");
+    error: string? = alwaysFails();
     error?default("");     // returns ""
     error?valuePresent();  // returns false
     error?valueAbsent();   // returns true
@@ -49,6 +49,6 @@ vajram errabilityDemo() out void {
     error?isNil();         // returns false
     error?errorPresent();  // returns true
     error?errorAbsent();   // returns false
-    error?error();         // returns err("test error")
+    error?error();         // returns the error alwaysFails raised
   }
 }

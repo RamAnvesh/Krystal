@@ -27,7 +27,9 @@ type_def : annotation_def;
 // and may be errable (`T?`: a value, an error or nil).
 // A tagged union (`union) lists its variants in braces instead: `Card;` names an existing model, and
 // `Cash(amount: int64);` or `Unknown();` declares a model inside the union.
-model_def: annotation* MODEL ID (LPAREN model_field_list? RPAREN | LCURLY union_variant_list? RCURLY);
+// An error model is declared with `err` in place of `model` (`err NotFound(id: string)`, or
+// `` `union err StatementError { NotFound; TooLate(); } ``): it is always a value model.
+model_def: annotation* (MODEL | ERR) ID (LPAREN model_field_list? RPAREN | LCURLY union_variant_list? RCURLY);
 
 union_variant_list: union_variant (SEMI union_variant)* SEMI?;
 
@@ -170,9 +172,11 @@ yield_statement: (YIELD (expr COMMA)* expr SEMI | (expr COMMA)* expr);
 output_block: OUT? annotated_delegatable_logic_block | OUT dependency_invocation;
 
 bool: TRUE | FALSE;
-statement: assign_stat|throw_stat;
+statement: assign_stat|err_stat;
 
-throw_stat: THROW expr SEMI;
+// `err new OutOfRange(rating = r);` fails the element with an error model's value. (At the top of a
+// file, `err` declares an error model instead.)
+err_stat: ERR expr SEMI;
 assign_stat: (local_declaration ASSIGN)? expr SEMI;
 
 // A local variable may carry a completion marker (e.g. `x: Map<K, V>~`), unlike an input.
@@ -282,7 +286,7 @@ MODEL : 'model' ;
 NEW : 'new' ;
 IN: 'in';
 OUT: 'out';
-THROW: 'throw';
+ERR: 'err';
 YIELD: 'yield';
 FROM: 'from';
 

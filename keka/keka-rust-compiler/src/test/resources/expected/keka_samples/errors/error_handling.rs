@@ -4,10 +4,61 @@ use crate::keka_rt::{Arena, Call, Errable, ErrableBatch, VajramError};
 use crate::keka_samples::ledger::ledger::{Receipt, Session, Transaction};
 use crate::keka_samples::models::models::{Account, Money};
 use crate::keka_samples::unions::unions::{
-    Card, Payment, Payment_Cash, Payment_Unknown, Shape, Shape_Circle, Shape_Rect, Txn, Txn_Refund, Upi, Visibility, Visibility_Friends, Visibility_Private, Visibility_Public,
+    Card, OutOfRange, Payment, Payment_Cash, Payment_Unknown, Shape, Shape_Circle, Shape_Rect, Txn, Txn_Refund, Upi, Visibility, Visibility_Friends, Visibility_Private, Visibility_Public,
 };
 use futures::future::FutureExt;
 use std::rc::Rc;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(non_snake_case)]
+pub struct Boom {}
+impl crate::keka_rt::Same for Boom {
+    fn same(&self, _other: &Self) -> bool {
+        true
+    }
+}
+impl crate::keka_rt::ErrModel for Boom {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(non_snake_case)]
+#[allow(non_camel_case_types)]
+pub struct SettingError_Forbidden {
+    pub key: String,
+}
+impl crate::keka_rt::Same for SettingError_Forbidden {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.key, &other.key)
+    }
+}
+impl crate::keka_rt::ErrModel for SettingError_Forbidden {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(non_camel_case_types)]
+pub enum SettingError {
+    Boom(Boom),
+    SettingError_Forbidden(SettingError_Forbidden),
+}
+impl crate::keka_rt::Same for SettingError {
+    #[allow(unreachable_patterns)]
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (SettingError::Boom(a), SettingError::Boom(b)) => crate::keka_rt::Same::same(a, b),
+            (SettingError::SettingError_Forbidden(a), SettingError::SettingError_Forbidden(b)) => crate::keka_rt::Same::same(a, b),
+            _ => false,
+        }
+    }
+}
+impl crate::keka_rt::ErrModel for SettingError {}
+impl From<Boom> for SettingError {
+    fn from(value: Boom) -> Self {
+        SettingError::Boom(value)
+    }
+}
+impl From<SettingError_Forbidden> for SettingError {
+    fn from(value: SettingError_Forbidden) -> Self {
+        SettingError::SettingError_Forbidden(value)
+    }
+}
 
 pub mod succeed {
     use super::*;
@@ -46,9 +97,84 @@ pub mod fail_always {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                break '__item Err(VajramError::from("boom".to_string()));
+                break '__item Err(VajramError::from(Boom {}));
                 Ok(_arena.alloc((*_inputs.input).clone()))
             });
+        }
+        __out
+    }
+}
+
+pub mod read_setting {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct ReadSettingInputs<'i> {
+        pub key: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<ReadSettingInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let value = {
+            let mut __v = Vec::with_capacity(__n);
+            for __i in 0..__n {
+                __v.push('__item: {
+                    let _inputs = &_inputs[__i];
+                    Ok(&*_arena.alloc(if crate::keka_rt::v::<bool, _>((_inputs.key.as_str() == "secret".to_string().as_str())) {
+                        break '__item Err(VajramError::from(SettingError_Forbidden { key: (*_inputs.key).clone() }));
+                    } else {
+                        ("value of ".to_string() + _inputs.key.as_str())
+                    }))
+                });
+            }
+            __v
+        };
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let value = match Clone::clone(&value[__i]) {
+                    Ok(__v) => __v,
+                    Err(__e) => break '__item Err(__e),
+                };
+                Ok(value)
+            });
+        }
+        __out
+    }
+}
+
+pub mod setting_is_forbidden {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct SettingIsForbiddenInputs<'i> {
+        pub key: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<SettingIsForbiddenInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
+        let __n = _inputs.len();
+        let setting = crate::keka_samples::errors::error_handling::read_setting::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::read_setting::ReadSettingInputs { key: _inputs.key });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
+        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            let setting = Clone::clone(&setting[__i]);
+            __out.push({ _arena.alloc(setting.errorPresent()) });
         }
         __out
     }

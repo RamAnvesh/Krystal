@@ -48,7 +48,15 @@ final class ModelEmitter {
     }
     w.closeBlock();
     emitStructSame(w, model);
+    emitErrModel(w, model);
     w.blank();
+  }
+
+  /** An error model can be thrown: it is wrapped in a {@code VajramError}. */
+  private static void emitErrModel(RustWriter w, ModelDef model) {
+    if (model.isError()) {
+      w.line("impl crate::keka_rt::ErrModel for " + Naming.rustModelName(model.name()) + " {}");
+    }
   }
 
   /** {@code same} for a struct: every field {@code same} for a value, identity for an object. */
@@ -146,6 +154,7 @@ final class ModelEmitter {
     }
     w.closeBlock();
     emitUnionSame(w, union, variants);
+    emitErrModel(w, union);
     for (String variant : variants) {
       String rust = Naming.rustModelName(variant);
       w.openBlock("impl From<" + rust + "> for " + name);

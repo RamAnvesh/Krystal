@@ -5,7 +5,6 @@ import com.flipkart.krystal.keka.rust.ast.ModelDef;
 import com.flipkart.krystal.keka.rust.ast.ModelFile;
 import com.flipkart.krystal.keka.rust.ast.SourceLocation;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
-import com.flipkart.krystal.keka.rust.ast.VajramAnnotation;
 import com.flipkart.krystal.keka.rust.ast.VajramFile;
 import com.flipkart.krystal.keka.rust.codegen.TypeMapper;
 import com.flipkart.krystal.keka.rust.diag.Diagnostics;
@@ -47,7 +46,6 @@ final class ModelValidator {
       if (typeOk && field.defaultValue() != null) {
         checkDefault(model, field, diagnostics);
       }
-      checkNoIdField(model, field, diagnostics);
     }
   }
 
@@ -134,20 +132,6 @@ final class ModelValidator {
       return;
     }
     Constants.checkValue(field.defaultValue(), plain, what, field.location(), diagnostics);
-  }
-
-  /** {@code `idField} was removed: every value model is compared field by field. */
-  private static void checkNoIdField(
-      ModelDef model, ModelDef.FieldDecl field, Diagnostics diagnostics) {
-    if (VajramAnnotation.has(field.annotations(), "idField")) {
-      diagnostics.error(
-          field.location(),
-          "`idField was removed (field '"
-              + field.name()
-              + "' of model '"
-              + model.name()
-              + "'): a value model is compared field by field, by 'same' and 'eq'");
-    }
   }
 
   /**

@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Tagged unions, {@code is} and conditionals: what the compiler accepts, and what it rejects. */
+/** Tagged unions, {@code isa} and conditionals: what the compiler accepts, and what it rejects. */
 class UnionsTest {
 
   private static final String MODELS =
@@ -21,6 +21,7 @@ class UnionsTest {
       `obj model Socket(host: string)
       `val `union model Payment { Card; Upi; Cash(amount: int64); Unknown(); }
       `val `union model Txn { Payment; Refund(amount: int64); }
+      err Negative()
       """;
 
   private static String diagnose(String source) {
@@ -104,7 +105,7 @@ class UnionsTest {
       assertThat(diagnose(vajram(valid[0], valid[1]))).as(valid[1]).isEqualTo("[]");
     }
     assertThat(
-            diagnose(vajram("string", "if (n lt 0) { throw \"negative\"; } else { \"ok\" }", true)))
+            diagnose(vajram("string", "if (n lt 0) { err new Negative(); } else { \"ok\" }", true)))
         .isEqualTo("[]");
   }
 
@@ -206,7 +207,9 @@ class UnionsTest {
             new Case("bool", "p isa c: Card", "only as the condition of an 'if' arm"),
             new Case("bool", "p isa Refund", "has no variant 'Refund'"),
             new Case(
-                "string", "if (n lt 0) { throw \"negative\"; } else { \"ok\" }", "cannot 'throw'"),
+                "string",
+                "if (n lt 0) { err new Negative(); } else { \"ok\" }",
+                "cannot fail with 'err'"),
             new Case("Payment", "new Payment(amount = 5)", "cannot be created with 'new'"),
             new Case(
                 "Payment", "new Payment.Refund(amount = 5)", "Unknown model 'Payment.Refund'"))) {

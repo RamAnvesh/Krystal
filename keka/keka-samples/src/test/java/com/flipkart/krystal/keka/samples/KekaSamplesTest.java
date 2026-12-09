@@ -62,6 +62,12 @@ class KekaSamplesTest {
   }
 
   @Test
+  void errorsAreModels() throws Exception {
+    assertThat(runVajram("settingIsForbidden", "--key", "secret")).isEqualTo("true");
+    assertThat(runVajram("settingIsForbidden", "--key", "theme")).isEqualTo("false");
+  }
+
+  @Test
   void sameIsPhysicalAndEqIsSemantic() throws Exception {
     assertThat(runVajram("floatSameness", "--zero", "0.0")).isEqualTo("true false true false");
   }
@@ -75,7 +81,7 @@ class KekaSamplesTest {
             .start();
     String output = new String(process.getInputStream().readAllBytes());
     assertThat(process.waitFor()).as(output).isNotZero();
-    assertThat(output).contains("rating 11 is out of range");
+    assertThat(output).contains("OutOfRange { rating: 11 }");
   }
 
   @Test

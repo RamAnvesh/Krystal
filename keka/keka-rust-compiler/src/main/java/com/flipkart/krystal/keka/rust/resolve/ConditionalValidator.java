@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@code else} is written exactly when the {@code if} is not exhaustive (only an {@code isa}
  *       test covering every variant, or with a catch-all, is), and no arm can never match;
  *   <li>every block gives the same type, where Keka knows it;
- *   <li>{@code throw} in a block needs an errable vajram, and is not allowed in a resolver.
+ *   <li>an {@code err} statement in a block needs an errable vajram, and is not allowed in a
+ *       resolver.
  * </ul>
  *
  * The comparisons themselves are checked by {@link OperatorValidator}.
@@ -334,7 +335,10 @@ final class ConditionalValidator {
     return marker < 0 ? binding : binding.substring(0, marker);
   }
 
-  /** A {@code throw} in a block fails the element: not in a resolver, and only when errable. */
+  /**
+   * An {@code err} statement in a block fails the element: not in a resolver, and only when
+   * errable.
+   */
   private void checkThrows(Expr.If conditional, SourceLocation location, boolean inResolver) {
     List<com.flipkart.krystal.keka.rust.ast.LogicBlock> blocks = new ArrayList<>();
     conditional.arms().forEach(arm -> blocks.add(arm.block()));
@@ -344,14 +348,14 @@ final class ConditionalValidator {
     boolean throwsHere =
         blocks.stream()
             .anyMatch(
-                block -> block.statements().stream().anyMatch(Statement.Throw.class::isInstance));
+                block -> block.statements().stream().anyMatch(Statement.Fail.class::isInstance));
     if (!throwsHere) {
       return;
     }
     if (inResolver) {
       diagnostics.error(
           location,
-          "A 'throw' in an 'if' fails the element, which a resolver cannot do yet: compute the"
+          "An 'err' statement in an 'if' fails the element, which a resolver cannot do yet: compute the"
               + " value in a field and pass the field to the resolver");
     } else if (!table.isErrable(file)) {
       diagnostics.error(
@@ -360,7 +364,7 @@ final class ConditionalValidator {
               + file.vajram().name()
               + "' is non-errable ('out "
               + file.vajram().outputType().name()
-              + "') so it cannot 'throw' - declare 'out "
+              + "') so it cannot fail with 'err' - declare 'out "
               + file.vajram().outputType().name()
               + "?' or make it async");
     }

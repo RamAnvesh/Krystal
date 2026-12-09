@@ -274,11 +274,11 @@ public final class ExprTypes {
     return values;
   }
 
-  /** A block that ends in {@code throw} gives no value, so it agrees with any type. */
+  /** A block that ends in an {@code err} statement gives no value, so it agrees with any type. */
   private static boolean fails(com.flipkart.krystal.keka.rust.ast.LogicBlock block) {
     return block.yield() == null
         && !block.statements().isEmpty()
-        && block.statements().get(block.statements().size() - 1) instanceof Statement.Throw;
+        && block.statements().get(block.statements().size() - 1) instanceof Statement.Fail;
   }
 
   /** The single value a block yields, or null. */

@@ -76,7 +76,7 @@ final class ExprWalker {
         walk(assign.value(), visitor);
       } else if (statement instanceof Statement.Expression expression) {
         walk(expression.value(), visitor);
-      } else if (statement instanceof Statement.Throw thrown) {
+      } else if (statement instanceof Statement.Fail thrown) {
         walk(thrown.value(), visitor);
       }
     }

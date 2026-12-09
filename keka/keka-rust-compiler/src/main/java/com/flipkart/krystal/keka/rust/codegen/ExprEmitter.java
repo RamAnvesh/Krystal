@@ -483,12 +483,12 @@ public final class ExprEmitter {
 
   /**
    * An arm's block: its statements, then its value, owned and as {@code expected} when that is
-   * known. A {@code throw} fails just this element ({@code break '__item}).
+   * known. An {@code err} statement fails just this element ({@code break '__item}).
    */
   private String emitArmBlock(LogicBlock block, @Nullable TypeRef expected) {
     StringBuilder sb = new StringBuilder("{ ");
     for (Statement statement : block.statements()) {
-      if (statement instanceof Statement.Throw thrown) {
+      if (statement instanceof Statement.Fail thrown) {
         sb.append("break '__item Err(VajramError::from(")
             .append(emit(thrown.value()))
             .append(")); ");
@@ -936,7 +936,7 @@ public final class ExprEmitter {
       List<Statement> statements, @Nullable YieldStatement yield, boolean errable) {
     StringBuilder sb = new StringBuilder();
     for (Statement statement : statements) {
-      if (errable && statement instanceof Statement.Throw t) {
+      if (errable && statement instanceof Statement.Fail t) {
         // Fails only this input: the caller wraps the body in a `'__item` labeled block.
         sb.append("break '__item Err(VajramError::from(").append(emit(t.value())).append("));");
       } else {
@@ -995,7 +995,7 @@ public final class ExprEmitter {
           + ";";
     } else if (statement instanceof Statement.Expression e) {
       return emit(e.value()) + ";";
-    } else if (statement instanceof Statement.Throw t) {
+    } else if (statement instanceof Statement.Fail t) {
       return "return Err(VajramError::from(" + emit(t.value()) + "));";
     }
     throw new IllegalStateException("Unhandled statement kind: " + statement.getClass());

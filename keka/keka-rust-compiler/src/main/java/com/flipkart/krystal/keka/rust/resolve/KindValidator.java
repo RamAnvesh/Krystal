@@ -36,6 +36,19 @@ final class KindValidator {
   private static void validateModel(ModelDef model, SymbolTable table, Diagnostics diagnostics) {
     boolean value = VajramAnnotation.has(model.annotations(), ModelDef.VAL);
     boolean object = model.isObject();
+    if (model.isError()) {
+      if (value || object || model.isMustConsume()) {
+        diagnostics.error(
+            model.location(),
+            "Error model '"
+                + model.name()
+                + "' is always a value model: leave out `val, `obj and `MustConsume");
+      }
+      if (model.isUnion()) {
+        validateErrorUnion(model, table, diagnostics);
+      }
+      return;
+    }
     if (value == object) {
       diagnostics.error(
           model.location(),
@@ -118,6 +131,23 @@ final class KindValidator {
                 + "' has must-consume variant '"
                 + name
                 + "', so it must be `MustConsume too");
+      }
+    }
+  }
+
+  /** An error union lists only error models. */
+  private static void validateErrorUnion(
+      ModelDef union, SymbolTable table, Diagnostics diagnostics) {
+    for (String name : table.variantsOf(union)) {
+      ModelDef variant = table.model(name);
+      if (variant != null && !variant.isError()) {
+        diagnostics.error(
+            union.location(),
+            "Error union '"
+                + union.name()
+                + "' can list only error models, but '"
+                + name
+                + "' is not one: declare it with 'err'");
       }
     }
   }
