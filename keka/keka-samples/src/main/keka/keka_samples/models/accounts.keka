@@ -11,8 +11,8 @@ vajram describeAccount(id: string)
   { account.owner }
 }
 
-// Two accounts with the same id are equal even when every other field differs: an entity is its
-// `idField. Prints true.
+// A value model is compared field by field: two accounts with the same id but different owners are
+// not equal. Prints false.
 vajram sameAccount(id: string)
     out bool~
     permit callers `outsideProcess public {
@@ -76,5 +76,25 @@ vajram nicknameIsSet(id: string)
 
   ~{
     yield account.nickname?valuePresent();
+  }
+}
+
+// `same` is physical sameness, `eq` semantic equality. Floats show the difference: NaN is the same as
+// itself but not eq to it, and -0.0 is eq to 0.0 but not the same. Prints "true false true false".
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=floatSameness -PvajramArgs="--zero 0.0"
+vajram floatSameness(zero: float64)
+    out string~
+    permit callers `outsideProcess public {
+  nan: float64 = zero div zero;
+  negativeZero: float64 = zero mul -1.0;
+  nanSame: bool = nan same nan;
+  nanEq: bool = nan eq nan;
+  zerosEq: bool = zero eq negativeZero;
+  zerosSame: bool = zero same negativeZero;
+
+  ~{
+    yield "" + nanSame + " " + nanEq + " " + zerosEq + " " + zerosSame;
   }
 }

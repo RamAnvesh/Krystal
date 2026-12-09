@@ -349,3 +349,125 @@ pub mod nickname_is_set {
         __out
     }
 }
+
+pub mod float_sameness {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct FloatSamenessInputs<'i> {
+        pub zero: &'i f64,
+    }
+
+    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<FloatSamenessInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let _inputs = &_inputs;
+        let _nan_fut = async move {
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(_inputs.zero) / crate::keka_rt::v::<f64, _>(_inputs.zero))));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _negativeZero_fut = async move {
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(_inputs.zero) * crate::keka_rt::v::<f64, _>(-1.0))));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _nanSame_needs_nan = _nan_fut.clone();
+        let _nanSame_fut = async move {
+            let nan = _nanSame_needs_nan.await;
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    let nan = Clone::clone(&nan[__i]);
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(nan).to_bits() == crate::keka_rt::v::<f64, _>(nan).to_bits())));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _nanEq_needs_nan = _nan_fut.clone();
+        let _nanEq_fut = async move {
+            let nan = _nanEq_needs_nan.await;
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    let nan = Clone::clone(&nan[__i]);
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(nan) == crate::keka_rt::v::<f64, _>(nan))));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _zerosEq_needs_negativeZero = _negativeZero_fut.clone();
+        let _zerosEq_fut = async move {
+            let negativeZero = _zerosEq_needs_negativeZero.await;
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    let negativeZero = Clone::clone(&negativeZero[__i]);
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(_inputs.zero) == crate::keka_rt::v::<f64, _>(negativeZero))));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _zerosSame_needs_negativeZero = _negativeZero_fut.clone();
+        let _zerosSame_fut = async move {
+            let negativeZero = _zerosSame_needs_negativeZero.await;
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    let negativeZero = Clone::clone(&negativeZero[__i]);
+                    __v.push(&*_arena.alloc((crate::keka_rt::v::<f64, _>(_inputs.zero).to_bits() == crate::keka_rt::v::<f64, _>(negativeZero).to_bits())));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let (nan, negativeZero, nanSame, nanEq, zerosEq, zerosSame) = futures::join!(
+            _nan_fut.clone(),
+            _negativeZero_fut.clone(),
+            _nanSame_fut.clone(),
+            _nanEq_fut.clone(),
+            _zerosEq_fut.clone(),
+            _zerosSame_fut.clone()
+        );
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let nanSame = Clone::clone(&nanSame[__i]);
+                let nanEq = Clone::clone(&nanEq[__i]);
+                let zerosEq = Clone::clone(&zerosEq[__i]);
+                let zerosSame = Clone::clone(&zerosSame[__i]);
+                Ok(_arena.alloc(((((((("".to_string() + &format!("{}", nanSame)) + " ") + &format!("{}", nanEq)) + " ") + &format!("{}", zerosEq)) + " ") + &format!("{}", zerosSame))))
+            });
+        }
+        __out
+    }
+}

@@ -22,7 +22,7 @@ type_def : annotation_def;
 
 // A model: all data is a model. Every model declares its kind with an annotation: `val (a value
 // model) or `obj (an object model, which has identity); an object model may also be `MustConsume.
-// A value model with `idField fields is an entity (equality and hash use only those fields). Fields
+// Fields
 // are separated by `;` (a trailing `;` is allowed), may carry annotations and a constant default,
 // and may be errable (`T?`: a value, an error or nil).
 // A tagged union (`union) lists its variants in braces instead: `Card;` names an existing model, and
@@ -179,9 +179,11 @@ assign_stat: (local_declaration ASSIGN)? expr SEMI;
 local_declaration: ID COLON annotation* type;
 
 // Alternatives are listed from tightest to loosest binding: postfix accessors, then prefix `not`, then
-// `mul div rem`, `+ sub`, the ordering comparisons, `is` (a union's variant test, `p is Card`, which may
-// name the variant's value, `p is Card c`, only as an `if` arm's condition), `eq`, `and`, `or`. A `not` written before a
-// comparison operator negates that comparison (`a not eq b` is `not (a eq b)`).
+// `mul div rem`, `+ sub`, the ordering comparisons, `isa` (a union's variant test, `p isa Card`, which may
+// bind the variant's value, `p isa c: Card`, only as an `if` arm's condition), `eq` and `same`, `and`,
+// `or`. A `not` written before a comparison operator negates that comparison (`a not eq b` is
+// `not (a eq b)`). `eq` is semantic equality; `same` is physical sameness (contents for a value,
+// identity for an object).
 expr: var_use
     | STRING_LITERAL
     | NUM_LITERAL
@@ -196,8 +198,8 @@ expr: var_use
     | expr op=(MUL | DIV | REM) expr
     | expr op=(PLUS | SUB) expr
     | expr NOT? op=(LT | LE | GT | GE) expr
-    | expr NOT? IS ID ID?
-    | expr NOT? op=IS_EQ expr
+    | expr NOT? ISA (ID COLON)? ID
+    | expr NOT? op=(IS_EQ | SAME) expr
     | expr op=AND expr
     | expr op=OR expr
     | new_model
@@ -215,13 +217,16 @@ new_model: NEW ID LPAREN model_arg (SEMI model_arg)* SEMI? RPAREN
          ;
 
 // A conditional: arms of `condition) { block }`, tried in order, then `else { block }` (required
-// unless the arms are an exhaustive `is` test). With one arm, the condition is any bool. With
+// unless the arms are an exhaustive `isa` test). With one arm, the condition is any bool. With
 // several, the first is `subject op operand` and each later arm gives only a new operand for the same
-// subject and operator: `if (score ge 8) {..} 4) {..} else {..}`, `if (s is Circle c) {..} Rect r) {..}`.
+// subject and operator: `if (score ge 8) {..} 4) {..} else {..}`,
+// `if (s isa c: Circle) {..} r: Rect) {..} _: Unknown) {..}`. In an `isa` test, a later arm `v)` or
+// `_)` with no type is a catch-all for the remaining variants.
 if_expr: IF LPAREN (if_condition RPAREN logic_block)+ (ELSE logic_block)?;
 
-// `Rect r`: a later arm of an `is` test that binds the variant. Anything else is an expression.
-if_condition: ID ID | expr;
+// `r: Rect`: a later arm of an `isa` test, naming a variant and its binding (`_` for none).
+// Anything else is an expression.
+if_condition: ID COLON ID | expr;
 
 model_arg: ID ASSIGN expr;
 
@@ -243,7 +248,7 @@ named_arg : ID ASSIGN expr ;
 
 NOT : 'not' ;
 IF : 'if' ;
-IS : 'is' ;
+ISA : 'isa' ;
 ELSE : 'else' ;
 ARROW : '->' ;
 ASSIGN : '=' ;
@@ -260,6 +265,7 @@ RCURLY : '}' ;
 HASH : '#' ;
 
 IS_EQ : 'eq' ;
+SAME : 'same' ;
 MUL : 'mul' ;
 SUB : 'sub' ;
 DIV : 'div' ;

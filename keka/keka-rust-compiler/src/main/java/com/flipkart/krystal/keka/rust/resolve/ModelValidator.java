@@ -5,6 +5,7 @@ import com.flipkart.krystal.keka.rust.ast.ModelDef;
 import com.flipkart.krystal.keka.rust.ast.ModelFile;
 import com.flipkart.krystal.keka.rust.ast.SourceLocation;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
+import com.flipkart.krystal.keka.rust.ast.VajramAnnotation;
 import com.flipkart.krystal.keka.rust.ast.VajramFile;
 import com.flipkart.krystal.keka.rust.codegen.TypeMapper;
 import com.flipkart.krystal.keka.rust.diag.Diagnostics;
@@ -46,9 +47,7 @@ final class ModelValidator {
       if (typeOk && field.defaultValue() != null) {
         checkDefault(model, field, diagnostics);
       }
-      if (typeOk && field.isIdField()) {
-        checkIdField(model, field, table, diagnostics);
-      }
+      checkNoIdField(model, field, diagnostics);
     }
   }
 
@@ -137,24 +136,17 @@ final class ModelValidator {
     Constants.checkValue(field.defaultValue(), plain, what, field.location(), diagnostics);
   }
 
-  private static void checkIdField(
-      ModelDef model, ModelDef.FieldDecl field, SymbolTable table, Diagnostics diagnostics) {
-    if (field.type().errable()) {
+  /** {@code `idField} was removed: every value model is compared field by field. */
+  private static void checkNoIdField(
+      ModelDef model, ModelDef.FieldDecl field, Diagnostics diagnostics) {
+    if (VajramAnnotation.has(field.annotations(), "idField")) {
       diagnostics.error(
           field.location(),
-          "Id field '"
+          "`idField was removed (field '"
               + field.name()
               + "' of model '"
               + model.name()
-              + "' cannot be errable ('?')");
-    } else if (!ModelTraits.isHash(table, field.type())) {
-      diagnostics.error(
-          field.location(),
-          "Id field '"
-              + field.name()
-              + "' of model '"
-              + model.name()
-              + "' must be hashable: floats, sets, maps and models containing them cannot be ids");
+              + "'): a value model is compared field by field, by 'same' and 'eq'");
     }
   }
 

@@ -13,6 +13,11 @@ use std::rc::Rc;
 pub struct Session {
     pub user: String,
 }
+impl crate::keka_rt::Same for Session {
+    fn same(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
 
 #[derive(Debug)]
 #[allow(non_snake_case)]
@@ -20,12 +25,22 @@ pub struct Transaction {
     pub id: String,
     pub account: String,
 }
+impl crate::keka_rt::Same for Transaction {
+    fn same(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 pub struct Receipt {
     pub transactionId: String,
     pub account: String,
+}
+impl crate::keka_rt::Same for Receipt {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.transactionId, &other.transactionId) && crate::keka_rt::Same::same(&self.account, &other.account)
+    }
 }
 
 pub mod same_session {

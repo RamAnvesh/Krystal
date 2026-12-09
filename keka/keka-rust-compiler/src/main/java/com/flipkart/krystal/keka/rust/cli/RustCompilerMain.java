@@ -185,7 +185,7 @@ public final class RustCompilerMain {
   private static void copyPrelude(Path outDir, Target target) throws IOException {
     Path preludeDir = outDir.resolve("keka_rt");
     Files.createDirectories(preludeDir);
-    for (String resource : List.of("mod.rs", "errable.rs", "error.rs")) {
+    for (String resource : List.of("mod.rs", "errable.rs", "error.rs", "same.rs")) {
       try (InputStream in =
           RustCompilerMain.class.getResourceAsStream(
               "/rust-prelude/" + target.resourceDirectory() + "/" + resource)) {

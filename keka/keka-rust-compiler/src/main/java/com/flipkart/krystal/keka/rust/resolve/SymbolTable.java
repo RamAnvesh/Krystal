@@ -38,7 +38,6 @@ public final class SymbolTable {
   /** Annotations the language itself defines; they cannot be redefined by user code. */
   private static final Map<String, AnnotationDef> BUILT_IN_ANNOTATIONS =
       Map.of(
-          ModelDef.ID_FIELD, builtIn(ModelDef.ID_FIELD, "FIELD"),
           ModelDef.VAL, builtIn(ModelDef.VAL, "MODEL"),
           ModelDef.OBJ, builtIn(ModelDef.OBJ, "MODEL"),
           ModelDef.MUST_CONSUME, builtIn(ModelDef.MUST_CONSUME, "MODEL"),

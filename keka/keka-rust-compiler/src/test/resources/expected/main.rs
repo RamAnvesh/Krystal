@@ -270,6 +270,72 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "cashOrDescription" => {
+            for _input in _inputs.keys() {
+                if !["amount", "kind"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for cashOrDescription", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::cash_or_description::call(
+                    vec![keka_samples::unions::unions::cash_or_description::CashOrDescriptionInputs {
+                        amount: _arena.alloc(
+                            _inputs
+                                .get("amount")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input amount was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input amount for cashOrDescription");
+                                    std::process::exit(2)
+                                })
+                                .parse::<i64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input amount for cashOrDescription");
+                                    std::process::exit(2)
+                                }),
+                        ),
+                        kind: _arena.alloc(
+                            _inputs
+                                .get("kind")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input kind was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input kind for cashOrDescription");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
         "checkCallPairing" => {
             for _input in _inputs.keys() {
                 if !["path"].contains(&_input.as_str()) {
@@ -789,6 +855,56 @@ fn main() {
             .next()
             .expect("outside-process Vajram result");
             println!("{}", _output);
+        }
+        "floatSameness" => {
+            for _input in _inputs.keys() {
+                if !["zero"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for floatSameness", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::models::accounts::float_sameness::call(
+                    vec![keka_samples::models::accounts::float_sameness::FloatSamenessInputs {
+                        zero: _arena.alloc(
+                            _inputs
+                                .get("zero")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input zero was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input zero for floatSameness");
+                                    std::process::exit(2)
+                                })
+                                .parse::<f64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input zero for floatSameness");
+                                    std::process::exit(2)
+                                }),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
         }
         "headFile" => {
             for _input in _inputs.keys() {

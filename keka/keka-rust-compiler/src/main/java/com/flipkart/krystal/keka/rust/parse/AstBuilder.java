@@ -705,11 +705,13 @@ public final class AstBuilder {
     }
     if (childExprs == 1) {
       Expr target = toExpr(ctx.expr(0));
-      if (ctx.IS() != null) {
+      if (ctx.ISA() != null) {
+        boolean named = ctx.COLON() != null;
+        String written = named ? ctx.ID(0).getText() : null;
         return new Expr.IsTest(
             target,
-            ctx.ID(0).getText(),
-            ctx.ID().size() > 1 ? uniqueBinding(ctx.ID(1).getText()) : null,
+            ctx.ID(named ? 1 : 0).getText(),
+            written == null || written.equals("_") ? null : uniqueBinding(written),
             ctx.NOT() != null);
       }
       if (ctx.LPAREN() != null) {
@@ -738,7 +740,7 @@ public final class AstBuilder {
     return ctx.NOT() != null ? new Expr.Not(binary) : binary;
   }
 
-  /** Bindings made by enclosing {@code is} arms: the name written, to its unique name. */
+  /** Bindings made by enclosing {@code isa} arms: the name written, to its unique name. */
   private final java.util.Deque<java.util.Map<String, String>> bindingScopes =
       new java.util.ArrayDeque<>();
 
@@ -776,10 +778,10 @@ public final class AstBuilder {
     if (first == null) {
       diagnostics.error(
           loc(conditions.get(0)),
-          "The first arm of an 'if' needs a whole condition, such as 'shape is Circle c'");
+          "The first arm of an 'if' needs a whole condition, such as 'shape isa c: Circle'");
       return new Expr.BoolLiteral(false);
     }
-    boolean variantTest = first.IS() != null;
+    boolean variantTest = first.ISA() != null;
     boolean comparison =
         !variantTest
             && first.op != null
@@ -793,7 +795,8 @@ public final class AstBuilder {
     if (!variantTest && !comparison) {
       diagnostics.error(
           loc(first),
-          "An 'if' with several arms needs a comparison ('eq', 'lt', 'le', 'gt', 'ge' or 'is') as"
+          "An 'if' with several arms needs a comparison ('eq', 'same', 'lt', 'le', 'gt', 'ge' or"
+              + " 'isa') as"
               + " the first condition's top-level operator, whose subject the later arms reuse");
       return new Expr.BoolLiteral(false);
     }
@@ -806,18 +809,27 @@ public final class AstBuilder {
         String variant;
         String written;
         if (i == 0) {
-          variant = first.ID(0).getText();
-          written = first.ID().size() > 1 ? first.ID(1).getText() : null;
+          boolean named = first.COLON() != null;
+          variant = first.ID(named ? 1 : 0).getText();
+          written = named ? first.ID(0).getText() : null;
         } else if (condition.expr() == null) {
-          variant = condition.ID(0).getText();
-          written = condition.ID(1).getText();
-        } else if (condition.expr().var_use() != null && condition.expr().expr().isEmpty()) {
-          variant = condition.expr().var_use().ID().getText();
-          written = null;
+          written = condition.ID(0).getText();
+          variant = condition.ID(1).getText();
+        } else if (condition.expr().var_use() != null
+            && condition.expr().var_use().ERRABLE() == null
+            && condition.expr().expr().isEmpty()) {
+          // A name with no type: a catch-all for the variants the arms before it did not match.
+          variant = null;
+          written = condition.expr().var_use().ID().getText();
         } else {
           diagnostics.error(
-              loc(condition), "An arm of an 'is' test names a variant, such as 'Rect' or 'Rect r'");
+              loc(condition),
+              "An arm of an 'isa' test is 'r: Rect' (bind the variant), '_: Rect' (match it"
+                  + " without binding), or 'v' / '_' (a catch-all)");
           continue;
+        }
+        if ("_".equals(written)) {
+          written = null;
         }
         String binding = written == null ? null : uniqueBinding(written);
         java.util.Map<String, String> scope = new java.util.HashMap<>();
@@ -836,18 +848,19 @@ public final class AstBuilder {
           operand = toExpr(condition.expr());
         } else {
           diagnostics.error(
-              loc(condition), "Only an arm of an 'is' test can bind a name ('Rect r')");
+              loc(condition), "Only an arm of an 'isa' test can bind a name ('r: Rect')");
           continue;
         }
         arms.add(new Expr.IfArm(operand, null, null, toLogicBlock(block)));
       }
     }
-    String operator = variantTest ? Expr.If.IS : binaryOperator(first.op.getType());
+    String operator = variantTest ? Expr.If.ISA : binaryOperator(first.op.getType());
     return new Expr.If(subject, operator, first.NOT() != null, arms, elseBlock, subjectName);
   }
 
   private static final Set<Integer> COMPARISONS =
-      Set.of(KekaLexer.IS_EQ, KekaLexer.LT, KekaLexer.LE, KekaLexer.GT, KekaLexer.GE);
+      Set.of(
+          KekaLexer.IS_EQ, KekaLexer.SAME, KekaLexer.LT, KekaLexer.LE, KekaLexer.GT, KekaLexer.GE);
 
   /** A binary operator's AST spelling: the Rust operator it means for built-in types. */
   private static String binaryOperator(int token) {
@@ -862,6 +875,7 @@ public final class AstBuilder {
       case KekaLexer.GT -> ">";
       case KekaLexer.GE -> ">=";
       case KekaLexer.IS_EQ -> "==";
+      case KekaLexer.SAME -> "same";
       case KekaLexer.AND -> "&&";
       case KekaLexer.OR -> "||";
       default -> throw new IllegalStateException("Unknown binary operator token " + token);

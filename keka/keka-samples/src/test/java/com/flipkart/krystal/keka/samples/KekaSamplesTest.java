@@ -38,7 +38,7 @@ class KekaSamplesTest {
   @Test
   void modelsCompareByIdentityOrByValue() throws Exception {
     assertThat(runVajram("describeAccount", "--id", "a1")).isEqualTo("ram");
-    assertThat(runVajram("sameAccount", "--id", "a1")).isEqualTo("true");
+    assertThat(runVajram("sameAccount", "--id", "a1")).isEqualTo("false");
     assertThat(runVajram("sameMoney", "--amountMinor", "5")).isEqualTo("true");
     assertThat(runVajram("differentMoney", "--amountMinor", "5")).isEqualTo("false");
   }
@@ -55,6 +55,15 @@ class KekaSamplesTest {
     assertThat(runVajram("isPublic", "--name", "x")).isEqualTo("true");
     assertThat(runVajram("checkRating", "--rating", "5")).isEqualTo("in range");
     assertThat(runVajram("notCash", "--number", "1")).isEqualTo("not cash, card");
+    assertThat(runVajram("cashOrDescription", "--amount", "5", "--kind", "cash"))
+        .isEqualTo("cash 5");
+    assertThat(runVajram("cashOrDescription", "--amount", "5", "--kind", "card"))
+        .isEqualTo("4242");
+  }
+
+  @Test
+  void sameIsPhysicalAndEqIsSemantic() throws Exception {
+    assertThat(runVajram("floatSameness", "--zero", "0.0")).isEqualTo("true false true false");
   }
 
   @Test

@@ -4,9 +4,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Grammar rule {@code model_def}. A model with {@code `idField} fields is an <i>entity</i>: its
- * equality and hash use only those fields. A model without any is a <i>value</i>, compared field by
- * field.
+ * Grammar rule {@code model_def}. A value model is compared field by field; an object model by
+ * identity.
  *
  * <p>A model written with a braced body is a tagged union: {@code variants} is non-null (and {@code
  * fields} empty). A model declared inside a union (an <i>inline variant</i>) is registered as a
@@ -62,9 +61,6 @@ public record ModelDef(
     return dot < 0 ? modelName : modelName.substring(dot + 1);
   }
 
-  /** The built-in annotation that marks a field as part of an entity's identity. */
-  public static final String ID_FIELD = "idField";
-
   /**
    * One field. {@code type} may be errable ({@code T?}: a value, an error or nil); {@code
    * defaultValue} is a constant expression, or null when the field has no default.
@@ -74,12 +70,7 @@ public record ModelDef(
       TypeRef type,
       String name,
       @Nullable Expr defaultValue,
-      SourceLocation location) {
-
-    public boolean isIdField() {
-      return VajramAnnotation.has(annotations, ID_FIELD);
-    }
-  }
+      SourceLocation location) {}
 
   /** Declares a value model: no identity, compared by contents, freely copied and shared. */
   public static final String VAL = "val";
@@ -102,13 +93,5 @@ public record ModelDef(
 
   public boolean isMustConsume() {
     return VajramAnnotation.has(annotations, MUST_CONSUME);
-  }
-
-  public List<FieldDecl> idFields() {
-    return fields.stream().filter(FieldDecl::isIdField).toList();
-  }
-
-  public boolean isEntity() {
-    return fields.stream().anyMatch(FieldDecl::isIdField);
   }
 }

@@ -7,9 +7,7 @@ import java.util.Set;
 
 /**
  * Whether values of a type (a union: all of its variants) can be compared for equality ({@code Eq})
- * and hashed ({@code Hash}). Floats are neither; sets and maps can be compared but not hashed. An
- * entity is always comparable and hashable, since it uses only its {@code `idField} fields (which
- * are validated to be hashable separately).
+ * and hashed ({@code Hash}). Floats are neither; sets and maps can be compared but not hashed.
  */
 public final class ModelTraits {
 
@@ -38,9 +36,6 @@ public final class ModelTraits {
     }
     ModelDef model = table.model(name);
     if (model != null) {
-      if (model.isEntity()) {
-        return true;
-      }
       if (!visiting.add(name)) {
         return true;
       }
@@ -62,9 +57,6 @@ public final class ModelTraits {
     }
     ModelDef model = table.model(name);
     if (model != null) {
-      if (model.isEntity()) {
-        return true;
-      }
       if (!visiting.add(name)) {
         return true;
       }

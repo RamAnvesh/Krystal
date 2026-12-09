@@ -52,13 +52,6 @@ final class KindValidator {
               + model.name()
               + "' is `MustConsume, which only an object model can be - declare it `obj");
     }
-    if (object && model.isEntity()) {
-      diagnostics.error(
-          model.location(),
-          "Object model '"
-              + model.name()
-              + "' cannot have `idField fields: an object is equal only to itself");
-    }
     if (model.isUnion()) {
       validateUnionKind(model, object, table, diagnostics);
     }

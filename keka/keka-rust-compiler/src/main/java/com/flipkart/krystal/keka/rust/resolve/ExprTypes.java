@@ -101,6 +101,14 @@ public final class ExprTypes {
       return;
     }
     for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.isCatchAll()) {
+        // A catch-all binds the remaining variants, held as the subject's union.
+        if (arm.binding() != null) {
+          names.put(arm.binding(), plain(subject));
+          bindings.add(arm.binding());
+        }
+        continue;
+      }
       String variant = table.resolveArm(union, arm.variant());
       if (arm.binding() != null && variant != null) {
         names.put(arm.binding(), TypeRef.simple(variant));
@@ -314,7 +322,7 @@ public final class ExprTypes {
 
   private @Nullable TypeRef typeOfBinary(Expr.BinaryOp binary) {
     return switch (binary.operator()) {
-      case "<", "<=", ">", ">=", "==", "&&", "||" -> TypeRef.simple("bool");
+      case "<", "<=", ">", ">=", "==", "same", "&&", "||" -> TypeRef.simple("bool");
       default -> {
         TypeRef operand = operandType(binary);
         if (operand == null) {

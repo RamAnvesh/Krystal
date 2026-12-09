@@ -492,7 +492,7 @@ class RustCompilerGoldenTest {
               + "vajram user("
               + c[1]
               + ") out void { { } }\n"
-              + "vajram batchedUser(x: `batched string, own: #batch, same: batchedUser#batch)"
+              + "vajram batchedUser(x: `batched string, own: #batch, qualified: batchedUser#batch)"
               + " out void { { } }\n");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + c[0])))
           .as(c[0])
@@ -1114,7 +1114,7 @@ class RustCompilerGoldenTest {
                 import model Money from other.pkg;
                 model Money(amountMinor: int64; currency: string = "USD";)
                 model Account(
-                  id: `idField string;
+                  id: string;
                   tier: `range(min = 0) int32 = 1 mul 2;
                   nickname: string?;
                   history: List<Money>
@@ -1131,9 +1131,6 @@ class RustCompilerGoldenTest {
         .extracting(m -> m.model().name())
         .containsExactly("Money", "Account", "Empty");
     var account = parsed.models().get(1).model();
-    assertThat(account.isEntity()).isTrue();
-    assertThat(account.idFields()).extracting(f -> f.name()).containsExactly("id");
-    assertThat(parsed.models().get(0).model().isEntity()).isFalse();
     assertThat(account.fields().get(1).annotations())
         .extracting(a -> a.name())
         .containsExactly("range");
@@ -1159,7 +1156,7 @@ class RustCompilerGoldenTest {
         List.of(
             new Case(
                 money
-                    + "`val model Account(id: `idField string; balance: Money; nick: string?; hist: List<Money>; m: Map<string, Money>; t: int32 = 1 + 2; f: float64 = 3)\n"
+                    + "`val model Account(id: string; balance: Money; nick: string?; hist: List<Money>; m: Map<string, Money>; t: int32 = 1 + 2; f: float64 = 3)\n"
                     + vajram,
                 null),
             new Case(
@@ -1179,20 +1176,17 @@ class RustCompilerGoldenTest {
                 "contains itself (A -> B -> A)"),
             new Case("`val model A(self: A?)\n" + vajram, "contains itself (A -> A)"),
             new Case("`val model A(children: List<A>)\n" + vajram, null),
-            new Case("`val model A(id: `idField float64)\n" + vajram, "must be hashable"),
-            new Case("`val model A(id: `idField string?)\n" + vajram, "cannot be errable"),
-            new Case(
-                "`val model A(id: `idField Map<string, string>)\n" + vajram, "must be hashable"),
+            new Case("`val model A(id: `idField string)\n" + vajram, "`idField was removed"),
             new Case("`val model A(m: Map<float64, string>)\n" + vajram, "must be hashable"),
             new Case(
                 "`val model A(x: string)\n`val model A(y: string)\n" + vajram,
                 "Duplicate model name 'A'"),
             new Case(
                 "`val model v(x: string)\n" + vajram, "clashes with the model of the same name"),
-            new Case("`idField `val model A(x: string)\n" + vajram, "cannot be applied to a model"),
-            new Case("`type idField()\n" + vajram, "built into the language"),
+            new Case("`union `val model A(x: string)\n" + vajram, "lists its variants in braces"),
+            new Case("`type union()\n" + vajram, "built into the language"),
             new Case(
-                "vajram w(a: `idField string) out void { { } }\n", "cannot be applied to an input"),
+                "vajram w(a: `union string) out void { { } }\n", "cannot be applied to an input"),
             new Case(
                 money + "vajram w() out void { m: Money = new Money(amountMinor = 1); { } }\n",
                 null),
@@ -1249,7 +1243,6 @@ class RustCompilerGoldenTest {
             new Case("model A(x: string)\n", "must declare its kind"),
             new Case("`val `obj model A(x: string)\n", "declares both `val and `obj"),
             new Case("`val `MustConsume model A(x: string)\n", "only an object model can be"),
-            new Case("`obj model A(id: `idField string)\n", "cannot have `idField fields"),
             new Case(
                 "`obj model S(x: string)\n`val model V(s: S)\n",
                 "Value model 'V' cannot hold an object"),

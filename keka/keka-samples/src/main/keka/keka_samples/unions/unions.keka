@@ -33,15 +33,16 @@ model Upi(vpa: string)
   Private();
 }
 
-// An `is` test that covers every variant needs no `else`. Each later arm reuses the subject and the
-// operator of the first: `Upi u)` means `payment is Upi u`.
+// An `isa` test that covers every variant needs no `else`. Each later arm reuses the subject and the
+// operator of the first: `u: Upi)` means `payment isa u: Upi`. An arm is written like a declaration,
+// name first; `_` matches without binding.
 vajram describePayment(payment: Payment) out string {
   {
-    if (payment is
-      Card c) { c.number }
-      Upi u) { u.vpa }
-      Cash) { "cash" }
-      Unknown) { "unknown" }
+    if (payment isa
+      c: Card) { c.number }
+      u: Upi) { u.vpa }
+      _: Cash) { "cash" }
+      _: Unknown) { "unknown" }
   }
 }
 
@@ -64,7 +65,7 @@ vajram cashAmount(amount: int64)
   payment: Payment = new Payment.Cash(amount = amount);
 
   ~{
-    if (payment is Cash c) { c.amount } else { 0 }
+    if (payment isa c: Cash) { c.amount } else { 0 }
   }
 }
 
@@ -76,10 +77,10 @@ vajram kindsOfTxn(amount: int64)
   payment: Payment = new Payment.Unknown();
   paid: Txn = payment;
   refunded: Txn = new Txn.Refund(amount = amount);
-  paidKind: string = if (paid is
-    Payment p) { describePayment(payment = p) }
-    Refund) { "refund" };
-  refundedKind: string = if (refunded is Payment) { "payment" } else { "refund" };
+  paidKind: string = if (paid isa
+    p: Payment) { describePayment(payment = p) }
+    _: Refund) { "refund" };
+  refundedKind: string = if (refunded isa Payment) { "payment" } else { "refund" };
 
   ~{
     yield paidKind + " " + refundedKind;
@@ -93,9 +94,9 @@ vajram rectArea(width: float64, height: float64)
   shape: Shape = new Shape.Rect(width = width; height = height);
 
   ~{
-    if (shape is
-      Circle c) { c.radius mul c.radius mul 3.14159 }
-      Rect r) { r.width mul r.height }
+    if (shape isa
+      c: Circle) { c.radius mul c.radius mul 3.14159 }
+      r: Rect) { r.width mul r.height }
   }
 }
 
@@ -125,18 +126,39 @@ vajram checkRating(rating: int64)
   { verdict }
 }
 
-// `is` and `not is` are ordinary operators: in an `if`, or as a bool. Prints "not cash, card".
+// `isa` and `not isa` are ordinary operators: in an `if`, or as a bool. Prints "not cash, card".
 vajram notCash(number: string)
     out string~
     permit callers `outsideProcess public {
   payment: Payment = new Card(number = number);
-  kind: string = if (payment not is Cash) { "not cash" } else { "cash" };
-  isCard: bool = payment is Card;
+  kind: string = if (payment not isa Cash) { "not cash" } else { "cash" };
+  isCard: bool = payment isa Card;
   card: string = if (isCard) { "card" } else { "other" };
 
   ~{
     yield kind + ", " + card;
   }
+}
+
+// A catch-all arm, a name with no type, takes every variant the arms before it did not: `other)`
+// binds it (as a Payment), and `_)` would not. Prints "cash 5" for --kind cash, and the card number
+// otherwise.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=cashOrDescription -PvajramArgs="--amount 5 --kind cash"
+vajram cashOrDescription(amount: int64, kind: string)
+    out string~
+    permit callers `outsideProcess public {
+  payment: Payment = if (kind eq "cash") {
+    new Payment.Cash(amount = amount)
+  } else {
+    new Card(number = "4242")
+  };
+  description: string = if (payment isa
+    c: Cash) { "cash " + c.amount }
+    other) { describePayment(payment = other) };
+
+  { description }
 }
 
 // A variant compared with its union. Prints true.

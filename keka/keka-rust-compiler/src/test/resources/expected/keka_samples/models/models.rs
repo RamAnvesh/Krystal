@@ -14,8 +14,13 @@ pub struct Money {
     pub amountMinor: i64,
     pub currency: String,
 }
+impl crate::keka_rt::Same for Money {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.amountMinor, &other.amountMinor) && crate::keka_rt::Same::same(&self.currency, &other.currency)
+    }
+}
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 pub struct Account {
     pub id: String,
@@ -25,14 +30,13 @@ pub struct Account {
     pub tier: i32,
     pub history: Vec<Money>,
 }
-impl PartialEq for Account {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-impl Eq for Account {}
-impl std::hash::Hash for Account {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
+impl crate::keka_rt::Same for Account {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.id, &other.id)
+            && crate::keka_rt::Same::same(&self.owner, &other.owner)
+            && crate::keka_rt::Same::same(&self.balance, &other.balance)
+            && crate::keka_rt::Same::same(&self.nickname, &other.nickname)
+            && crate::keka_rt::Same::same(&self.tier, &other.tier)
+            && crate::keka_rt::Same::same(&self.history, &other.history)
     }
 }

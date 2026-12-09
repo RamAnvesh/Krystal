@@ -11,11 +11,21 @@ use std::rc::Rc;
 pub struct Card {
     pub number: String,
 }
+impl crate::keka_rt::Same for Card {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.number, &other.number)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 pub struct Upi {
     pub vpa: String,
+}
+impl crate::keka_rt::Same for Upi {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.vpa, &other.vpa)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -24,11 +34,21 @@ pub struct Upi {
 pub struct Payment_Cash {
     pub amount: i64,
 }
+impl crate::keka_rt::Same for Payment_Cash {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.amount, &other.amount)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 #[allow(non_camel_case_types)]
 pub struct Payment_Unknown {}
+impl crate::keka_rt::Same for Payment_Unknown {
+    fn same(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
@@ -37,6 +57,18 @@ pub enum Payment {
     Upi(Upi),
     Payment_Cash(Payment_Cash),
     Payment_Unknown(Payment_Unknown),
+}
+impl crate::keka_rt::Same for Payment {
+    #[allow(unreachable_patterns)]
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Payment::Card(a), Payment::Card(b)) => crate::keka_rt::Same::same(a, b),
+            (Payment::Upi(a), Payment::Upi(b)) => crate::keka_rt::Same::same(a, b),
+            (Payment::Payment_Cash(a), Payment::Payment_Cash(b)) => crate::keka_rt::Same::same(a, b),
+            (Payment::Payment_Unknown(a), Payment::Payment_Unknown(b)) => crate::keka_rt::Same::same(a, b),
+            _ => false,
+        }
+    }
 }
 impl From<Card> for Payment {
     fn from(value: Card) -> Self {
@@ -65,6 +97,11 @@ impl From<Payment_Unknown> for Payment {
 pub struct Txn_Refund {
     pub amount: i64,
 }
+impl crate::keka_rt::Same for Txn_Refund {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.amount, &other.amount)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
@@ -74,6 +111,19 @@ pub enum Txn {
     Payment_Cash(Payment_Cash),
     Payment_Unknown(Payment_Unknown),
     Txn_Refund(Txn_Refund),
+}
+impl crate::keka_rt::Same for Txn {
+    #[allow(unreachable_patterns)]
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Txn::Card(a), Txn::Card(b)) => crate::keka_rt::Same::same(a, b),
+            (Txn::Upi(a), Txn::Upi(b)) => crate::keka_rt::Same::same(a, b),
+            (Txn::Payment_Cash(a), Txn::Payment_Cash(b)) => crate::keka_rt::Same::same(a, b),
+            (Txn::Payment_Unknown(a), Txn::Payment_Unknown(b)) => crate::keka_rt::Same::same(a, b),
+            (Txn::Txn_Refund(a), Txn::Txn_Refund(b)) => crate::keka_rt::Same::same(a, b),
+            _ => false,
+        }
+    }
 }
 impl From<Card> for Txn {
     fn from(value: Card) -> Self {
@@ -117,6 +167,11 @@ impl From<Payment> for Txn {
 pub struct Shape_Circle {
     pub radius: f64,
 }
+impl crate::keka_rt::Same for Shape_Circle {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.radius, &other.radius)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(non_snake_case)]
@@ -125,12 +180,27 @@ pub struct Shape_Rect {
     pub width: f64,
     pub height: f64,
 }
+impl crate::keka_rt::Same for Shape_Rect {
+    fn same(&self, other: &Self) -> bool {
+        crate::keka_rt::Same::same(&self.width, &other.width) && crate::keka_rt::Same::same(&self.height, &other.height)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(non_camel_case_types)]
 pub enum Shape {
     Shape_Circle(Shape_Circle),
     Shape_Rect(Shape_Rect),
+}
+impl crate::keka_rt::Same for Shape {
+    #[allow(unreachable_patterns)]
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Shape::Shape_Circle(a), Shape::Shape_Circle(b)) => crate::keka_rt::Same::same(a, b),
+            (Shape::Shape_Rect(a), Shape::Shape_Rect(b)) => crate::keka_rt::Same::same(a, b),
+            _ => false,
+        }
+    }
 }
 impl From<Shape_Circle> for Shape {
     fn from(value: Shape_Circle) -> Self {
@@ -147,16 +217,31 @@ impl From<Shape_Rect> for Shape {
 #[allow(non_snake_case)]
 #[allow(non_camel_case_types)]
 pub struct Visibility_Public {}
+impl crate::keka_rt::Same for Visibility_Public {
+    fn same(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 #[allow(non_camel_case_types)]
 pub struct Visibility_Friends {}
+impl crate::keka_rt::Same for Visibility_Friends {
+    fn same(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_snake_case)]
 #[allow(non_camel_case_types)]
 pub struct Visibility_Private {}
+impl crate::keka_rt::Same for Visibility_Private {
+    fn same(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
@@ -164,6 +249,17 @@ pub enum Visibility {
     Visibility_Public(Visibility_Public),
     Visibility_Friends(Visibility_Friends),
     Visibility_Private(Visibility_Private),
+}
+impl crate::keka_rt::Same for Visibility {
+    #[allow(unreachable_patterns)]
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Visibility::Visibility_Public(a), Visibility::Visibility_Public(b)) => crate::keka_rt::Same::same(a, b),
+            (Visibility::Visibility_Friends(a), Visibility::Visibility_Friends(b)) => crate::keka_rt::Same::same(a, b),
+            (Visibility::Visibility_Private(a), Visibility::Visibility_Private(b)) => crate::keka_rt::Same::same(a, b),
+            _ => false,
+        }
+    }
 }
 impl From<Visibility_Public> for Visibility {
     fn from(value: Visibility_Public) -> Self {
@@ -673,6 +769,84 @@ pub mod not_cash {
                 let kind = Clone::clone(&kind[__i]);
                 let card = Clone::clone(&card[__i]);
                 Ok(_arena.alloc(((kind.to_string() + ", ") + card)))
+            });
+        }
+        __out
+    }
+}
+
+pub mod cash_or_description {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct CashOrDescriptionInputs<'i> {
+        pub amount: &'i i64,
+        pub kind: &'i String,
+    }
+
+    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<CashOrDescriptionInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let _inputs = &_inputs;
+        let _payment_fut = async move {
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(&*_arena.alloc(if crate::keka_rt::v::<bool, _>((_inputs.kind.as_str() == "cash".to_string().as_str())) {
+                        Payment::from(Payment_Cash { amount: (*_inputs.amount).clone() })
+                    } else {
+                        Payment::from(Card { number: "4242".to_string() })
+                    }));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let _description_needs_payment = _payment_fut.clone();
+        let _description_fut = async move {
+            let payment = _description_needs_payment.await;
+            Rc::new({
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    let payment = Clone::clone(&payment[__i]);
+                    __v.push(&*_arena.alloc(match &(payment) {
+                        Payment::Payment_Cash(c__18) => ("cash ".to_string() + &format!("{}", c__18.amount)),
+                        other__19 => {
+                            let other__19: &Payment = other__19;
+                            {
+                                (*crate::keka_samples::unions::unions::describe_payment::call(
+                                    vec![crate::keka_samples::unions::unions::describe_payment::DescribePaymentInputs {
+                                        payment: <_ as std::borrow::Borrow<Payment>>::borrow(&(other__19)),
+                                    }],
+                                    _arena,
+                                    _context,
+                                )
+                                .into_iter()
+                                .next()
+                                .unwrap())
+                                .clone()
+                            }
+                        }
+                    }));
+                }
+                __v
+            })
+        }
+        .boxed_local()
+        .shared();
+        let (payment, description) = futures::join!(_payment_fut.clone(), _description_fut.clone());
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let description = Clone::clone(&description[__i]);
+                Ok(description)
             });
         }
         __out

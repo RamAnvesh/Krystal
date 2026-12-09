@@ -132,6 +132,9 @@ public final class ExprEmitter {
     }
     String op = b.operator();
     TypeRef[] operands = types.operandTypes(b);
+    if (op.equals("same")) {
+      return emitSame(b, operands[0], operands[1]);
+    }
     if (op.equals("==") && operands[0] != null && operands[1] != null) {
       String union = emitUnionEquality(b, operands[0], operands[1]);
       if (union != null) {
@@ -190,6 +193,59 @@ public final class ExprEmitter {
       }
     }
     return left + " " + op + " " + right;
+  }
+
+  /**
+   * {@code a same b}: physical sameness (see the {@code Same} trait in the prelude). Strings, bools
+   * and integers compare by value, floats bitwise, and models through their generated {@code Same}
+   * impl (contents for a value, identity for an object). A variant compared with its union is
+   * converted to the union first.
+   */
+  private String emitSame(Expr.BinaryOp b, @Nullable TypeRef left, @Nullable TypeRef right) {
+    if (left != null
+        && right != null
+        && symbolTable != null
+        && !left.errable()
+        && !right.errable()) {
+      boolean leftWidens = symbolTable.convertsToUnion(left.name(), right.name());
+      boolean rightWidens = symbolTable.convertsToUnion(right.name(), left.name());
+      if (leftWidens || rightWidens) {
+        TypeRef union = leftWidens ? right : left;
+        String rust = TypeMapper.toRustValueType(plainType(union));
+        String wide = leftWidens ? emit(b.right()) : emit(b.left());
+        Expr narrow = leftWidens ? b.left() : b.right();
+        return "crate::keka_rt::Same::same(std::borrow::Borrow::<"
+            + rust
+            + ">::borrow(&("
+            + wide
+            + ")), &"
+            + emitAs(narrow, union)
+            + ")";
+      }
+    }
+    if (left == null || right == null || !ExprTypes.sameType(left, right)) {
+      return "crate::keka_rt::Same::same(&(" + emit(b.left()) + "), &(" + emit(b.right()) + "))";
+    }
+    String rust = TypeMapper.toRustValueType(left.errable() ? left : ExprTypes.plain(left));
+    if (!left.errable() && (ExprTypes.isNumeric(left) || ExprTypes.isNamed(left, "bool"))) {
+      String l = "crate::keka_rt::v::<" + rust + ", _>(" + emit(b.left()) + ")";
+      String r = "crate::keka_rt::v::<" + rust + ", _>(" + emit(b.right()) + ")";
+      return ExprTypes.isInteger(left) || ExprTypes.isNamed(left, "bool")
+          ? l + " == " + r
+          : l + ".to_bits() == " + r + ".to_bits()";
+    }
+    if (!left.errable() && ExprTypes.isNamed(left, "string")) {
+      return emit(b.left()) + ".as_str() == " + emit(b.right()) + ".as_str()";
+    }
+    return "crate::keka_rt::Same::same(std::borrow::Borrow::<"
+        + rust
+        + ">::borrow(&("
+        + emit(b.left())
+        + ")), std::borrow::Borrow::<"
+        + rust
+        + ">::borrow(&("
+        + emit(b.right())
+        + ")))";
   }
 
   /**
@@ -496,7 +552,7 @@ public final class ExprEmitter {
     return sb.append("else ").append(Objects.requireNonNull(elseBlock)).append(" }").toString();
   }
 
-  /** The union the subject of an {@code is} test belongs to. */
+  /** The union the subject of an {@code isa} test belongs to. */
   private ModelDef unionOf(Expr subject) {
     TypeRef type = Objects.requireNonNull(Objects.requireNonNull(types).typeOf(subject));
     return Objects.requireNonNull(Objects.requireNonNull(symbolTable).model(type.name()));
@@ -517,7 +573,7 @@ public final class ExprEmitter {
         unionOf(Objects.requireNonNull(conditional.subject())), Objects.requireNonNull(written));
   }
 
-  /** {@code subject is Variant} as a bool. */
+  /** {@code subject isa Variant} as a bool. */
   private String emitIsTest(Expr.IsTest test) {
     String matches =
         "matches!(&("
@@ -543,6 +599,26 @@ public final class ExprEmitter {
     String subject = conditional.subjectName();
     StringBuilder sb = new StringBuilder("match &(").append(emit(subjectExpr)).append(") { ");
     for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.isCatchAll()) {
+        String block = emitArmBlock(arm.block(), expected);
+        if (arm.binding() == null) {
+          sb.append("_ => ").append(block).append(", ");
+          continue;
+        }
+        // The match is on a borrow of the subject, which may itself be a reference: rebind the
+        // remaining value as a plain `&Union`.
+        sb.append(arm.binding())
+            .append(" => { let ")
+            .append(arm.binding())
+            .append(": &")
+            .append(unionRust)
+            .append(" = ")
+            .append(arm.binding())
+            .append("; ")
+            .append(block)
+            .append(" }, ");
+        continue;
+      }
       String variant =
           Objects.requireNonNull(table.resolveArm(union, Objects.requireNonNull(arm.variant())));
       ModelDef model = Objects.requireNonNull(table.model(variant));
@@ -613,6 +689,11 @@ public final class ExprEmitter {
     if (!left && operand instanceof Expr.StringLiteral stringLiteral) {
       return stringLiteral.javaText();
     }
+    if (!left && stringifyNumeric && isNonStringValue(operand)) {
+      // Joined to text: a number or bool computed here (a facet, a field of a bound variant, a
+      // nested expression) is written as text.
+      return "&format!(\"{}\", " + emit(operand) + ")";
+    }
     if (!(operand instanceof Expr.VarUse varUse)) {
       return emit(operand);
     }
@@ -632,6 +713,21 @@ public final class ExprEmitter {
     }
     String numericValue = "*" + value;
     return stringifyNumeric ? "&(" + numericValue + ").to_string()" : numericValue;
+  }
+
+  /**
+   * Whether Keka knows the operand to be a plain number or bool that the input-based lowering below
+   * does not already turn into text.
+   */
+  private boolean isNonStringValue(Expr operand) {
+    if (types == null
+        || (operand instanceof Expr.VarUse use && boundaryTypeNames.containsKey(use.name()))) {
+      return false;
+    }
+    TypeRef type = types.typeOf(operand);
+    return type != null
+        && !type.errable()
+        && (ExprTypes.isNumeric(type) || ExprTypes.isNamed(type, "bool"));
   }
 
   private boolean isStringExpression(Expr expr) {

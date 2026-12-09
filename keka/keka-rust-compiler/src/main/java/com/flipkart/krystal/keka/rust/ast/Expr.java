@@ -54,10 +54,10 @@ public sealed interface Expr {
    * {@code if (condition) { block } ... else { block }}: arms are tried in order and the first that
    * holds runs its block. With {@code subject} null, there is one arm and its {@code test} is any
    * bool condition. Otherwise every arm tests {@code subject operator operand}: {@code operator} is
-   * {@code "is"} (a variant test) or a comparison's Rust spelling ({@code ==}, {@code <}, ...),
-   * negated when {@code negated}. {@code elseBlock} is null for an exhaustive {@code is} test.
-   * {@code subjectName} is a name unique within the compilation under which the evaluated subject
-   * is held while the arms are tried.
+   * {@code "isa"} (a variant test), {@code "same"}, or a comparison's Rust spelling ({@code ==},
+   * {@code <}, ...), negated when {@code negated}. {@code elseBlock} is null for an exhaustive
+   * {@code isa} test. {@code subjectName} is a name unique within the compilation under which the
+   * evaluated subject is held while the arms are tried.
    */
   record If(
       @Nullable Expr subject,
@@ -68,10 +68,10 @@ public sealed interface Expr {
       String subjectName)
       implements Expr {
 
-    public static final String IS = "is";
+    public static final String ISA = "isa";
 
     public boolean isVariantTest() {
-      return IS.equals(operator);
+      return ISA.equals(operator);
     }
 
     /** Whether there is one arm with a plain bool condition. */
@@ -81,18 +81,25 @@ public sealed interface Expr {
   }
 
   /**
-   * One arm of an {@link If}. For an {@code is} test, {@code variant} names the variant and {@code
-   * binding} (if any) the name its value is bound to in {@code block}, made unique within the
-   * compilation; {@code test} is null. Otherwise {@code test} is the arm's operand (or, for a plain
-   * condition, the whole condition).
+   * One arm of an {@link If}. For an {@code isa} test, {@code variant} names the variant and {@code
+   * binding} (null for {@code _}) the name its value is bound to in {@code block}, made unique
+   * within the compilation; {@code test} is null. A catch-all arm ({@code v)} or {@code _)}) has no
+   * variant. Otherwise {@code test} is the arm's operand (or, for a plain condition, the whole
+   * condition).
    */
   record IfArm(
-      @Nullable Expr test, @Nullable String variant, @Nullable String binding, LogicBlock block) {}
+      @Nullable Expr test, @Nullable String variant, @Nullable String binding, LogicBlock block) {
+
+    /** An {@code isa} arm with no type: it matches every variant the arms before it did not. */
+    public boolean isCatchAll() {
+      return test == null && variant == null;
+    }
+  }
 
   /**
-   * {@code subject is Variant}, or {@code subject not is Variant}, as a bool. {@code binding} is
-   * set only when a name was written ({@code p is Card c}), which is allowed only as an {@code if}
-   * arm's condition (where the arm becomes an {@link IfArm} instead).
+   * {@code subject isa Variant}, or {@code subject not isa Variant}, as a bool. {@code binding} is
+   * set only when a name was written ({@code p isa c: Card}), which is allowed only as an {@code
+   * if} arm's condition (where the arm becomes an {@link IfArm} instead).
    */
   record IsTest(Expr subject, String variant, @Nullable String binding, boolean negated)
       implements Expr {}

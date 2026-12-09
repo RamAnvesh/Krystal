@@ -105,7 +105,7 @@ final class OperatorValidator {
         && (ExprTypes.isNamed(left, "string") || ExprTypes.isNamed(right, "string"))) {
       return; // joining text: the other operand is written as text
     }
-    if (binary.operator().equals("==")
+    if ((binary.operator().equals("==") || binary.operator().equals("same"))
         && !left.errable()
         && !right.errable()
         && (table.convertsToUnion(left.name(), right.name())
@@ -170,13 +170,13 @@ final class OperatorValidator {
               ? null
               : "compares numbers or strings";
       case "&&", "||" -> ExprTypes.isNamed(type, "bool") ? null : "needs bools";
-      default -> null; // eq: any comparable type
+      default -> null; // eq, same: any two values of one type
     };
   }
 
   private static boolean isOperator(String operator) {
     return switch (operator) {
-      case "+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "&&", "||" -> true;
+      case "+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "same", "&&", "||" -> true;
       default -> false;
     };
   }

@@ -61,28 +61,45 @@ class UnionsTest {
         List.of(
             new String[] {
               "string",
-              "if (p is Card c) { c.number } Upi u) { u.vpa } Cash) { \"\" } Unknown) { \"\" }"
+              "if (p isa c: Card) { c.number } u: Upi) { u.vpa } _: Cash) { \"\" } _: Unknown) {"
+                  + " \"\" }"
             },
-            new String[] {"string", "if (p is Card c) { c.number } else { \"other\" }"},
-            new String[] {"int64", "if (p is Cash c) { c.amount } else { 0 }"},
-            new String[] {"string", "if (t is Payment q) { \"paid\" } Refund r) { \"refund\" }"},
+            new String[] {"string", "if (p isa c: Card) { c.number } else { \"other\" }"},
+            new String[] {"int64", "if (p isa c: Cash) { c.amount } else { 0 }"},
             new String[] {
-              "string", "if (t is Card) { \"card\" } Payment) { \"other\" } Refund) { \"r\" }"
+              "string",
+              "if (t isa q: Payment) { if (q isa Card) { \"card\" } else { \"paid\" } } _: Refund)"
+                  + " { \"refund\" }"
             },
-            new String[] {"string", "if (p not is Cash) { \"x\" } Upi) { \"y\" } else { \"z\" }"},
+            new String[] {
+              "string",
+              "if (t isa Card) { \"card\" } _: Payment) { \"other\" } _: Refund) { \"r\" }"
+            },
+            new String[] {
+              "string", "if (p not isa Cash) { \"x\" } _: Upi) { \"y\" } else { \"z\" }"
+            },
+            new String[] {"string", "if (p isa c: Card) { c.number } _) { \"other\" }"},
+            new String[] {
+              "int64",
+              "if (p isa c: Cash) { c.amount } other) { if (other isa Card) { 1 } else { 2 } }"
+            },
+            new String[] {"bool", "p same new Card(number = \"1\")"},
+            new String[] {"bool", "n same 1"},
+            new String[] {"bool", "n not same 1"},
             new String[] {"string", "if (n ge 8) { \"high\" } 4) { \"mid\" } else { \"low\" }"},
             new String[] {"string", "if (n not eq 0) { \"some\" } else { \"none\" }"},
             new String[] {"string", "if (b) { \"yes\" } else { \"no\" }"},
             new String[] {"string", "if (n ge 0 and n le 10) { \"in\" } else { \"out\" }"},
             new String[] {"string", "if (b) { y: string = \"yes\"; y } else { \"no\" }"},
-            new String[] {"bool", "p is Card"},
-            new String[] {"bool", "p not is Cash and n gt 0"},
+            new String[] {"bool", "p isa Card"},
+            new String[] {"bool", "p not isa Cash and n gt 0"},
             new String[] {"Payment", "new Card(number = \"1\")"},
             new String[] {"Payment", "new Payment.Cash(amount = 5)"},
             new String[] {"Txn", "p"},
             new String[] {"bool", "p eq new Card(number = \"1\")"},
             new String[] {
-              "string", "if (p is Card c) { if (n gt 0) { c.number } else { \"\" } } else { \"\" }"
+              "string",
+              "if (p isa c: Card) { if (n gt 0) { c.number } else { \"\" } } else { \"\" }"
             })) {
       assertThat(diagnose(vajram(valid[0], valid[1]))).as(valid[1]).isEqualTo("[]");
     }
@@ -122,28 +139,57 @@ class UnionsTest {
         List.of(
             new Case(
                 "string",
-                "if (p is Card c) { c.number } Upi u) { u.vpa }",
+                "if (p isa c: Card) { c.number } u: Upi) { u.vpa }",
                 "does not cover variant(s) Cash, Unknown"),
             new Case(
                 "string",
-                "if (p is Card) { \"\" } Card) { \"\" } else { \"\" }",
+                "if (p isa Card) { \"\" } _: Card) { \"\" } else { \"\" }",
                 "can never match"),
             new Case(
                 "string",
-                "if (t is Payment) { \"\" } Card) { \"\" } Refund) { \"\" }",
+                "if (t isa Payment) { \"\" } _: Card) { \"\" } _: Refund) { \"\" }",
                 "can never match"),
             new Case(
                 "string",
-                "if (p is Card) { \"\" } Upi) { \"\" } Cash) { \"\" } Unknown) { \"\" } else { \"\" }",
+                "if (p isa Card) { \"\" } _: Upi) { \"\" } _: Cash) { \"\" } _: Unknown) { \"\" } else"
+                    + " { \"\" }",
                 "'else' block can never run"),
             new Case(
-                "string", "if (p is Refund) { \"\" } else { \"\" }", "has no variant 'Refund'"),
-            new Case("string", "if (p is Unknown u) { \"\" } else { \"\" }", "nothing to bind"),
+                "string", "if (p isa Refund) { \"\" } else { \"\" }", "has no variant 'Refund'"),
+            new Case("string", "if (p isa u: Unknown) { \"\" } else { \"\" }", "nothing to bind"),
             new Case(
-                "string", "if (p not is Card c) { \"\" } else { \"\" }", "cannot name one's value"),
-            new Case("string", "if (p not is Card) { \"\" }", "must end with an 'else'"),
+                "string",
+                "if (p not isa c: Card) { c.number } else { \"\" }",
+                "cannot name one's value"),
+            new Case("string", "if (p not isa Card) { \"\" }", "must end with an 'else'"),
             new Case(
-                "string", "if (n is Card) { \"\" } else { \"\" }", "must be a union, not 'int64'"),
+                "string", "if (n isa Card) { \"\" } else { \"\" }", "must be a union, not 'int64'"),
+            new Case(
+                "string",
+                "if (p isa c: Card) { \"\" } else { \"\" }",
+                "'c' is bound but never used"),
+            new Case(
+                "string",
+                "if (p isa c: Card) { c.number } other) { \"\" }",
+                "'other' is bound but never used"),
+            new Case(
+                "string",
+                "if (p isa c: Card) { c.number } _) { \"\" } _: Upi) { \"\" }",
+                "must be the last"),
+            new Case(
+                "string",
+                "if (p isa c: Card) { c.number } _) { \"\" } else { \"\" }",
+                "'else' block can never run"),
+            new Case(
+                "string",
+                "if (p isa c: Card) { c.number } Upi) { \"\" }",
+                "binding is named like model 'Upi'"),
+            new Case(
+                "string",
+                "if (p isa _: Card) { \"\" } _: Upi) { \"\" } _: Cash) { \"\" } _: Unknown) {"
+                    + " \"\" } _) { \"\" }",
+                "catch-all arm '_)' can never match"),
+            new Case("bool", "p same 1", "same type"),
             new Case("string", "if (n ge 8) { \"high\" }", "must end with an 'else'"),
             new Case("string", "if (b) { \"yes\" }", "must end with an 'else'"),
             new Case("string", "if (n) { \"yes\" } else { \"no\" }", "must be a bool, not 'int64'"),
@@ -153,12 +199,12 @@ class UnionsTest {
                 "top-level operator"),
             new Case(
                 "string",
-                "if (n ge 8) { \"a\" } m k) { \"b\" } else { \"c\" }",
-                "Only an arm of an 'is' test can bind"),
+                "if (n ge 8) { \"a\" } m: k) { \"b\" } else { \"c\" }",
+                "Only an arm of an 'isa' test can bind"),
             new Case("string", "if (n ge \"8\") { \"high\" } else { \"low\" }", "same type"),
             new Case("string", "if (n ge 8) { \"high\" } else { 0 }", "give different types"),
-            new Case("bool", "p is Card c", "only as the condition of an 'if' arm"),
-            new Case("bool", "p is Refund", "has no variant 'Refund'"),
+            new Case("bool", "p isa c: Card", "only as the condition of an 'if' arm"),
+            new Case("bool", "p isa Refund", "has no variant 'Refund'"),
             new Case(
                 "string", "if (n lt 0) { throw \"negative\"; } else { \"ok\" }", "cannot 'throw'"),
             new Case("Payment", "new Payment(amount = 5)", "cannot be created with 'new'"),

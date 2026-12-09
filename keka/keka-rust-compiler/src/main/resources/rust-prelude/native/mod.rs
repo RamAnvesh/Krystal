@@ -3,9 +3,11 @@
 
 mod errable;
 mod error;
+mod same;
 
 pub use errable::{Errable, ErrableBatch};
 pub use error::{nil, VajramError};
+pub use same::Same;
 
 /// One element of a `Call<_, T>...` fanout: a response paired with the request that produced it.
 #[derive(Debug, Clone)]
