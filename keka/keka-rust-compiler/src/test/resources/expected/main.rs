@@ -1925,6 +1925,47 @@ fn main() {
             .expect("outside-process Vajram result");
             println!("{}", _output);
         }
+        "settingOrFail" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for settingOrFail", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::setting_or_fail::call(
+                vec![keka_samples::errors::error_handling::setting_or_fail::SettingOrFailInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for settingOrFail");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
+        }
         "transfer" => {
             for _input in _inputs.keys() {
                 if !["account"].contains(&_input.as_str()) {

@@ -602,7 +602,7 @@ class RustCompilerGoldenTest {
         """
         package system;
         import vajram readFileAsString from lang.fileSystem;
-        vajram reader(filePath: string) out string~ permit callers public {
+        vajram reader(filePath: string) out string~<> permit callers public {
           content: string = readFileAsString(path = filePath);
           out ~ { content }
         }
@@ -624,7 +624,7 @@ class RustCompilerGoldenTest {
         """
         package system;
         import vajram callHttp from lang.net;
-        vajram fetcher(requestUrl: string) out string~ permit callers public {
+        vajram fetcher(requestUrl: string) out string~<> permit callers public {
           body: string = callHttp(url = requestUrl);
           out ~ { body }
         }
@@ -652,7 +652,7 @@ class RustCompilerGoldenTest {
         """
         package system;
         import vajram callHttp from lang.net;
-        vajram fetcher(requestUrl: string) out string~ permit callers public {
+        vajram fetcher(requestUrl: string) out string~<> permit callers public {
           body: string = callHttp(url = requestUrl);
           out ~ { body }
         }
@@ -694,7 +694,7 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("dispatch.keka"),
         """
         package external;
-        vajram greet(name: string) out string~ permit callers `outsideProcess public {
+        vajram greet(name: string) out string~<> permit callers `outsideProcess public {
           ~ { name }
         }
         """);

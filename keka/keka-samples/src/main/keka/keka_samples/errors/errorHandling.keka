@@ -34,6 +34,20 @@ vajram readSetting(key: string) out string? {
   { value }
 }
 
+// A plain facet propagates its callee's errors, so they are part of this vajram's domain. A public
+// vajram declares its domain: `<SettingError>` holds the Forbidden that readSetting can fail with
+// (leaving it out is a compile error). Prints the value, or fails with Forbidden for --key secret.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=settingOrFail -PvajramArgs="--key theme"
+vajram settingOrFail(key: string)
+    out string?<SettingError>
+    permit callers `outsideProcess public {
+  setting: string = readSetting(key = key);
+
+  { setting }
+}
+
 // A handled facet receives the error as a value. Prints true for --key secret, false otherwise.
 //
 // Run:
@@ -103,7 +117,7 @@ vajram checkNoErrorsInFanout(input: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkPartialFailure -PvajramArgs="--path /some/file"
 vajram checkPartialFailure(path: string)
-    out bool~
+    out bool~<>
     permit callers `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string?... = ...readOrFail(path =... paths);
@@ -119,7 +133,7 @@ vajram checkPartialFailure(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=readAvailable -PvajramArgs="--path /some/file"
 vajram readAvailable(path: string)
-    out string~
+    out string~<>
     permit callers `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string... = ...readOrFail(path =... paths);
@@ -134,7 +148,7 @@ vajram readAvailable(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkCallPairing -PvajramArgs="--path /some/file"
 vajram checkCallPairing(path: string)
-    out bool~
+    out bool~<>
     permit callers `outsideProcess public {
   paths: string... = [path + ".missing", path];
   calls: Call<_, string>... = ...readOrFail(path =... paths);
@@ -149,7 +163,7 @@ vajram checkCallPairing(path: string)
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkSingleCall -PvajramArgs="--input x"
 vajram checkSingleCall(input: string)
-    out bool~
+    out bool~<>
     permit callers `outsideProcess public {
   call: Call<_, string> = succeed(input = input);
 

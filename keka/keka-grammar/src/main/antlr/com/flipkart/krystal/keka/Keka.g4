@@ -129,14 +129,20 @@ callers: CALLERS (annotation* ID (COMMA annotation* ID)* | (annotation* (PUBLIC 
 // A leading `*` makes the declared value mutable (recursively): `*T x` on an input is a mutable
 // borrow, and on a facet or local a mutable value.
 nowType
-    : MUTATION? non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? ERRABLE?
+    : MUTATION? non_param_type ('<' ((nowType COMMA)* nowType COMMA?)? '>')? (ERRABLE err_domain?)?
     | MUTATION? '[' nowType ']'
     ;
 
 type
-    : MUTATION? non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? completion_suffix?
+    : MUTATION? non_param_type ('<' ((type COMMA)* type COMMA?)? '>')? (completion_suffix err_domain?)?
     | MUTATION? '[' type ']'
     ;
+
+// An errable type's error domain, after its `?`, `~` or `~~`: `<NotFound, Unavailable>` (closed),
+// `<>` (no local errors), `<err>` (open: any error) or `<_>` (inferred).
+err_domain: '<' (err_domain_entry (COMMA err_domain_entry)* COMMA?)? '>';
+
+err_domain_entry: ERR | ID (DOT ID)?;
 
 input_type: nowType;
 

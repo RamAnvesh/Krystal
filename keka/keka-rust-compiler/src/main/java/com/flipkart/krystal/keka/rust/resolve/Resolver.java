@@ -44,6 +44,7 @@ public final class Resolver {
     OperatorValidator.validate(files, table, diagnostics);
     ConditionalValidator.validate(files, table, diagnostics);
     ErrorValidator.validate(files, table, diagnostics);
+    DomainValidator.validate(files, table, diagnostics);
     EffectValidator.validate(files, table, diagnostics);
     InlineCallValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {

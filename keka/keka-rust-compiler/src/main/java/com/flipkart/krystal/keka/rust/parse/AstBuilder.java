@@ -14,6 +14,8 @@ import com.flipkart.krystal.keka.KekaParser.Computed_facetContext;
 import com.flipkart.krystal.keka.KekaParser.Dep_input_resolverContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_invocationContext;
+import com.flipkart.krystal.keka.KekaParser.Err_domainContext;
+import com.flipkart.krystal.keka.KekaParser.Err_domain_entryContext;
 import com.flipkart.krystal.keka.KekaParser.ExprContext;
 import com.flipkart.krystal.keka.KekaParser.FieldContext;
 import com.flipkart.krystal.keka.KekaParser.Func_callContext;
@@ -54,6 +56,7 @@ import com.flipkart.krystal.keka.rust.ast.ComputedFacet;
 import com.flipkart.krystal.keka.rust.ast.DepInputResolver;
 import com.flipkart.krystal.keka.rust.ast.Dependency;
 import com.flipkart.krystal.keka.rust.ast.DependencyInvocation;
+import com.flipkart.krystal.keka.rust.ast.ErrDomain;
 import com.flipkart.krystal.keka.rust.ast.Expr;
 import com.flipkart.krystal.keka.rust.ast.Field;
 import com.flipkart.krystal.keka.rust.ast.InjectionDecl;
@@ -436,7 +439,48 @@ public final class AstBuilder {
     boolean grouperType = isBareGrouper(ctx.non_param_type());
     List<TypeRef> typeArgs = ctx.nowType().stream().map(this::toNowType).toList();
     return new TypeRef(
-        name, typeArgs, grouperType, ctx.ERRABLE() != null, false, false, ctx.MUTATION() != null);
+        name,
+        typeArgs,
+        grouperType,
+        ctx.ERRABLE() != null,
+        false,
+        false,
+        ctx.MUTATION() != null,
+        toErrDomain(ctx.err_domain()));
+  }
+
+  /**
+   * {@code <...>} after an errable type: closed, empty ({@code <>}), open ({@code <err>}) or {@code
+   * <_>}.
+   */
+  private @Nullable ErrDomain toErrDomain(@Nullable Err_domainContext ctx) {
+    if (ctx == null) {
+      return null;
+    }
+    List<Err_domain_entryContext> entries = ctx.err_domain_entry();
+    if (entries.isEmpty()) {
+      return ErrDomain.of(ErrDomain.Kind.EMPTY);
+    }
+    if (entries.size() == 1 && entries.get(0).ERR() != null) {
+      return ErrDomain.of(ErrDomain.Kind.OPEN);
+    }
+    if (entries.size() == 1 && entries.get(0).getText().equals("_")) {
+      return ErrDomain.of(ErrDomain.Kind.INFERRED);
+    }
+    List<String> names = new ArrayList<>();
+    for (Err_domain_entryContext entry : entries) {
+      if (entry.ERR() != null || entry.getText().equals("_")) {
+        diagnostics.error(
+            loc(entry),
+            "'"
+                + entry.getText()
+                + "' stands alone in a domain: write '<err>' (open) or '<_>' (inferred), not a list"
+                + " with it");
+        continue;
+      }
+      names.add(entry.getText());
+    }
+    return new ErrDomain(ErrDomain.Kind.CLOSED, List.copyOf(names));
   }
 
   private TypeRef toType(TypeContext ctx) {
@@ -451,7 +495,8 @@ public final class AstBuilder {
         suffix != null && suffix.ERRABLE() != null,
         suffix != null && suffix.SOON() != null,
         suffix != null && suffix.LATER() != null,
-        ctx.MUTATION() != null);
+        ctx.MUTATION() != null,
+        toErrDomain(ctx.err_domain()));
   }
 
   /** A plain {@code #name} (this vajram's own generated type), not {@code vajram#name}. */

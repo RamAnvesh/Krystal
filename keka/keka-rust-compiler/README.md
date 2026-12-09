@@ -83,6 +83,7 @@ A bare `f(...)` in a field, resolver or output block always calls a vajram; code
 
 ## Other Translation Rules
 
+- Error domains (`T?<NotFound>`, `<>`, `<err>`, `<_>`) are checked at compile time and leave the generated Rust unchanged (`DomainValidator`). Each vajram's body errors are inferred to a fixed point across callees: its `err` statements, integer overflow and division by a value that may be zero, unhandled inline calls, plain dependencies and the vajram it delegates to. A soon or later vajram's domain also holds its delegation errors. A written domain, a bare `T?` on a public now vajram (`<>`), and the default `<>` of inputs and model fields must hold the errors that reach them; a public soon or later vajram must write its domain. The language's error models (`Overflow`, `DeadlineExceeded`, ...) are visible everywhere.
 - `T?` maps to `Result<T, VajramError>` internally and `Result<&'a T, VajramError>` at a Vajram boundary.
 - `string`, `int`, and `void` map to `String`, `i64`, and `()`.
 - `new Foo(args)` maps to `Foo::new(args)`.

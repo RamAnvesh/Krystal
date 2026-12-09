@@ -79,6 +79,12 @@ public final class SymbolTable {
     SymbolTable table = new SymbolTable();
     for (ModelFile file : models) {
       String name = file.model().name();
+      if (LANGUAGE_ERRORS.containsKey(name)) {
+        diagnostics.error(
+            file.model().location(),
+            "Model '" + name + "' clashes with the language's error model lang.errors." + name);
+        continue;
+      }
       ModelFile existing = table.modelsByName.putIfAbsent(name, file);
       if (existing != null) {
         diagnostics.error(
@@ -288,7 +294,96 @@ public final class SymbolTable {
   /** The model with this name, or null if there is none. */
   public @Nullable ModelDef model(String name) {
     ModelFile file = modelsByName.get(name);
-    return file == null ? null : file.model();
+    return file == null ? LANGUAGE_ERRORS.get(name) : file.model();
+  }
+
+  /** Whether {@code name} is one of the error models the language raises ({@code lang.errors}). */
+  public static boolean isLanguageError(String name) {
+    return LANGUAGE_ERRORS.containsKey(name);
+  }
+
+  /** Whether {@code name} is a nonlocal error: in no domain, and optional to handle. */
+  public static boolean isNonlocalError(String name) {
+    return NONLOCAL_ERRORS.contains(name);
+  }
+
+  /** The errors delegation adds to a soon or later vajram's domain (none for now). */
+  public static List<String> delegationErrors(Completion completion) {
+    return switch (completion) {
+      case NOW -> List.of();
+      case SOON -> SOON_ERRORS;
+      case LATER -> {
+        List<String> errors = new ArrayList<>(SOON_ERRORS);
+        errors.addAll(LATER_ERRORS);
+        yield List.copyOf(errors);
+      }
+    };
+  }
+
+  /** Errors added to the domain of every soon (and later) vajram, modelled on gRPC status codes. */
+  private static final List<String> SOON_ERRORS =
+      List.of("DeadlineExceeded", "Unavailable", "ResourceExhausted", "Unknown");
+
+  /** Errors added to the domain of every later vajram: those of durable, asynchronous tasks. */
+  private static final List<String> LATER_ERRORS =
+      List.of(
+          "ScheduleTimeout",
+          "HeartbeatTimeout",
+          "Terminated",
+          "RetriesExhausted",
+          "PayloadTooLarge",
+          "VersionMismatch");
+
+  private static final java.util.Set<String> NONLOCAL_ERRORS =
+      java.util.Set.of("OutOfMemory", "StackOverflow", "RuntimeFault", "Cancelled");
+
+  /** The error models in {@code lang.errors}: visible everywhere, and never declared in source. */
+  private static final Map<String, ModelDef> LANGUAGE_ERRORS = languageErrors();
+
+  private static Map<String, ModelDef> languageErrors() {
+    Map<String, List<String[]>> fields = new java.util.LinkedHashMap<>();
+    for (String name :
+        List.of(
+            "DivideByZero",
+            "Overflow",
+            "DeadlineExceeded",
+            "Unavailable",
+            "ResourceExhausted",
+            "ScheduleTimeout",
+            "HeartbeatTimeout",
+            "RetriesExhausted",
+            "PayloadTooLarge",
+            "VersionMismatch",
+            "OutOfMemory",
+            "StackOverflow",
+            "Cancelled")) {
+      fields.put(name, List.of());
+    }
+    fields.put(
+        "IndexOutOfBounds",
+        List.of(new String[] {"index", "int64"}, new String[] {"size", "int64"}));
+    fields.put("Unknown", List.<String[]>of(new String[] {"message", "string"}));
+    fields.put("Terminated", List.<String[]>of(new String[] {"reason", "string"}));
+    fields.put("RuntimeFault", List.<String[]>of(new String[] {"message", "string"}));
+    SourceLocation location = new SourceLocation("lang/errors", 0, 0);
+    Map<String, ModelDef> errors = new java.util.LinkedHashMap<>();
+    fields.forEach(
+        (name, declared) ->
+            errors.put(
+                name,
+                new ModelDef(
+                    name,
+                    List.of(),
+                    declared.stream()
+                        .map(
+                            field ->
+                                new ModelDef.FieldDecl(
+                                    List.of(), TypeRef.simple(field[1]), field[0], null, location))
+                        .toList(),
+                    null,
+                    location,
+                    true)));
+    return Map.copyOf(errors);
   }
 
   public @Nullable ModelFile modelFile(String name) {

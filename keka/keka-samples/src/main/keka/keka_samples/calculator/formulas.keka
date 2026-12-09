@@ -1,7 +1,7 @@
 package keka_samples.calculator;
 
 vajram a2SqPlusB2Sq(a: int32, b: int32)
-  out int32?
+  out int32?<Overflow>
   permit callers `outsideProcess public {
 
   a2: `local int32 = add(a = a; b = a);

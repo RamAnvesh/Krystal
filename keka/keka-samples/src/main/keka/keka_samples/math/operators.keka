@@ -23,7 +23,7 @@ vajram differs(a: int64, b: int64)
 // Integer `mul` can overflow, which fails the element, so this vajram is errable (`out int64?`).
 // Dividing by a constant other than zero cannot fail. Prints (trust * scale) / 10.
 vajram scaledWeight(trust: int64, scale: int64)
-    out int64?
+    out int64?<Overflow>
     permit callers `outsideProcess public {
   { (trust mul scale) div 10 }
 }

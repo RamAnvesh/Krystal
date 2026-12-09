@@ -148,6 +148,47 @@ pub mod read_setting {
     }
 }
 
+pub mod setting_or_fail {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct SettingOrFailInputs<'i> {
+        pub key: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<SettingOrFailInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let setting = crate::keka_samples::errors::error_handling::read_setting::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::read_setting::ReadSettingInputs { key: _inputs.key });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let setting = match Clone::clone(&setting[__i]) {
+                    Ok(__v) => __v,
+                    Err(__e) => break '__item Err(__e),
+                };
+                Ok(setting)
+            });
+        }
+        __out
+    }
+}
+
 pub mod setting_is_forbidden {
     use super::*;
 

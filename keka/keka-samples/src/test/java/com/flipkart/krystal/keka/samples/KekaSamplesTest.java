@@ -65,6 +65,19 @@ class KekaSamplesTest {
   void errorsAreModels() throws Exception {
     assertThat(runVajram("settingIsForbidden", "--key", "secret")).isEqualTo("true");
     assertThat(runVajram("settingIsForbidden", "--key", "theme")).isEqualTo("false");
+    assertThat(runVajram("settingOrFail", "--key", "theme")).isEqualTo("value of theme");
+  }
+
+  @Test
+  void propagatedErrorFailsTheEntryPoint() throws Exception {
+    Process process =
+        new ProcessBuilder("target/debug/keka-samples", "settingOrFail", "--key", "secret")
+            .directory(GENERATED_RUST.toFile())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes());
+    assertThat(process.waitFor()).as(output).isNotZero();
+    assertThat(output).contains("Forbidden { key: \"secret\" }");
   }
 
   @Test
