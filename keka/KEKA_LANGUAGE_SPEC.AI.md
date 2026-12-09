@@ -91,7 +91,7 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
 * A use is checked against its definition at every site: unknown or repeated parameters, a missing required parameter, a
   value of the wrong type, and a wrong target are compile errors. Annotations with no definition (such as
   `` `batched ``) are not checked.
-* `` `idField `` (target `FIELD`) and `` `union `` (target `MODEL`) are built in and cannot be redefined.
+* `` `union `` (target `MODEL`) is built in and cannot be redefined.
 
 ### Declarations
 
@@ -105,7 +105,7 @@ vajram greetFriends(userId: `batched string, limit: int32) out string~ inject (c
   out { ... }
 }
 
-model Account(id: `idField string; owner: string; tier: int32 = 1)
+model Account(id: string; owner: string; tier: int32 = 1)
 ```
 
 * **Annotations go after the colon**, before the type: `` userId: `batched string ``, `` tx: `own Transaction ``,
@@ -126,7 +126,7 @@ Every model has a **kind**, which says how its values may be used:
 |                                              | Value model (`` `val ``)                   | Object model (`` `obj ``)            | Must-consume model                     |
 |----------------------------------------------|--------------------------------------------|--------------------------------------|----------------------------------------|
 | Identity                                     | None                                       | Yes                                  | Yes                                    |
-| Equality (`==`)                              | By contents (an entity: by its id fields)  | The same object only                 | The same object only                   |
+| [`same`](#equality-same-and-eq)              | By contents                                | The same object only                 | The same object only                   |
 | `copy`                                       | Allowed                                    | Not allowed                          | Not allowed                            |
 | Deduped or cached                            | Yes                                        | Never                                | Never                                  |
 | Crosses a process boundary, persists across `~~` | Yes                                    | No                                   | No                                     |
@@ -144,9 +144,6 @@ Every model has a **kind**, which says how its values may be used:
   as transactions.
 * "Never deduped or cached" means that a vajram whose output contains an object is never deduped or cached:
   each call must produce a new value.
-* **Entities.** A value model with `` `idField `` fields is an *entity*: its equality and hash use only those fields.
-  Any other value model is compared field by field. Id fields must be hashable (no floats, sets or maps) and not
-  errable. An object model cannot have id fields: an object is equal only to itself.
 * **A value model cannot hold an object**, in a field or inside a collection: values can be copied and sent across
   processes, and objects cannot. An object model can hold other objects. A model that holds a must-consume value must
   itself be must-consume.
@@ -566,12 +563,13 @@ model Money(amountMinor: int64; currency: string = "USD";)
 * **Construction and freezing.** Constructing a value runs its model's [`start`](#start). Freezing turns a mutable
   value into an immutable one. Different ways of
   building a model are written as [makers](KEKA_DESIGN_PATTERNS.md#makers).
-* **Kinds.** Every model is a value model or an object model, and an object model may also be must-consume. A
-  value model with `` `idField `` fields is an entity. See [Type system](#type-system).
-* Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A `T?` field is errable like
-  everywhere else: it holds a value, an error, or `nil` (absent). A field may have a constant default.
-* A model cannot contain itself through plain or errable fields; a `List`, `Set` or `Map` breaks the cycle. Entity-typed
-  fields embed a copy of the entity.
+* **Kinds.** Every model is a value model or an object model, and an object model may also be must-consume. See
+  [Type system](#type-system).
+* Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A bare `T?` field holds a
+  value or `nil` (absent); `T?<E>` can also hold an error of `E` (see
+  [Domains of inputs, facets and model fields](#domains-of-inputs-facets-and-model-fields)). A field may have a
+  constant default.
+* A model cannot contain itself through plain or errable fields; a `List`, `Set` or `Map` breaks the cycle.
 * `new Model(field = value; ...)` creates an instance. An omitted field takes its default, an omitted `T?` field is
   `nil`, and any other omitted field is a compile error. `new Model()` works when every field has a default.
 * Model names are scoped to their package: they are unique within it and cannot match a vajram name in it. A model
@@ -640,9 +638,9 @@ There are no enums. A union whose variants have no fields serves as one.
     * A value union may have only value-model variants.
     * An object union may mix value and object variants. The union's value has identity.
     * A union with a must-consume variant must itself be `` `MustConsume ``.
-* **Equality.** Two values of a value union are equal when they are the same variant and that variant's values are
-  equal (an entity variant compares by its id fields). An object union compares by identity. A union is hashable when
-  all its variants are.
+* **Equality.** Two values of a value union are `same` when they are the same variant and that variant's values are
+  `same`. An object union compares by identity. Unless the union declares its own `eq`, two values are `eq` when they
+  are the same variant and that variant's values are `eq`. A union is hashable when all its variants are.
 * **Containment.** A union cannot contain itself through its variants' plain or errable fields, as for any model. A
   `List`, `Set` or `Map` breaks the cycle.
 
@@ -652,7 +650,7 @@ There are no enums. A union whose variants have no fields serves as one.
   An inline variant is constructed through its union: `new Payment.Cash(amount = 5)`, `new Payment.Unknown()`.
   `new Payment(...)` is a compile error.
 * **Reading.** A union has no fields. A variant's fields are read after testing for it in an
-  [`if`](#conditionals-if) arm that binds it: `if (payment is Card c) { c.number } else { "" }`.
+  [`if`](#conditionals-if) arm that binds it: `if (payment isa c: Card) { c.number } else { "" }`.
 * An `` `outsideProcess `` vajram may return a union, but cannot take one as an input yet.
 
 ### Vajram inputs
@@ -759,14 +757,14 @@ Operators are keywords, except `+`:
 | Kind       | Operators                         | Operands                                                        | Result         |
 |------------|-----------------------------------|-----------------------------------------------------------------|----------------|
 | Arithmetic | `+`, `sub`, `mul`, `div`, `rem`   | Two numbers of the same type. `+` also joins two strings.       | The same type  |
-| Comparison | `eq`, `lt`, `le`, `gt`, `ge`, `is` | `eq`: any comparable type. `is`: a union and one of its variants. The others: two numbers or two strings. | `bool` |
+| Comparison | `eq`, `same`, `lt`, `le`, `gt`, `ge`, `isa` | `eq`, `same`: two values of the same type. `isa`: a union and one of its variants. The others: two numbers or two strings. | `bool` |
 | Boolean    | `and`, `or`, `not`                | `bool`. `and` and `or` evaluate their right operand only when needed. | `bool`   |
 
 * **`not` negates a comparison.** Written before a comparison operator, `not` negates its result: `5 not eq 6` means
   `not (5 eq 6)`, and `a not lt b` means `not (a lt b)`. There is no separate `neq`. Written before an expression,
   `not` negates a `bool`.
 * **Precedence**, from tightest to loosest: `not` before an expression; `mul`, `div`, `rem`; `+`, `sub`; `lt`, `le`,
-  `gt`, `ge`; `is`; `eq`; `and`; `or`. A `not` before a comparison operator binds with that operator.
+  `gt`, `ge`; `isa`; `eq`, `same`; `and`; `or`. A `not` before a comparison operator binds with that operator.
 * **Division.** On integers, `div` truncates toward zero and `rem` takes the sign of the dividend. On floats, `div` is
   real division.
 * **Literals.** Integers (`42`, `-1`) and floats (`0.5`, `-2.5`, `1e-3`). A leading `-` is part of a literal; there is
@@ -798,18 +796,50 @@ vajram addMoney(a: Money, b: Money) out Money? { ... }   // errable: the currenc
   conversions, at most one can match. If none matches, or a declaration makes two match, it is a compile error.
 * Built-in types have built-in operator vajrams, found by the same rule. The compiler lowers them directly to the
   target's operators, so they cost nothing over a native operator.
-* `eq` is defined by the model's [kind](#kinds-of-models), not declared: by contents for a value model (by its id
-  fields for an entity), by identity for an object. Declaring `` `operator(eq) `` for a model is a compile error.
-* Operator names: `add`, `sub`, `mul`, `div`, `rem`, `lt`, `le`, `gt`, `ge`, `eq`. `and`, `or` and `not` are only
-  defined for `bool`.
+* `same` and `isa` are built in and cannot be declared. `eq` can: see [Equality](#equality-same-and-eq).
+* Operator names: `add`, `sub`, `mul`, `div`, `rem`, `lt`, `le`, `gt`, `ge`, `eq`, `hash`. `and`, `or` and `not` are
+  only defined for `bool`.
+
+#### Equality: `same` and `eq`
+
+There are two equalities:
+
+* **`same` is physical sameness.** Two values are `same` when nothing can tell them apart: a value model by its
+  contents (every field, compared with `same`), an object by identity. It is built in and cannot be redefined.
+* **`eq` is semantic equality.** `a eq b` calls the `` `operator(eq) `` vajram for the operands' type. A model that
+  declares none gets `same`: for every model, `eq` is `same` until the model says otherwise.
+
+```keka
+`pure `operator(eq)
+vajram moneyEq(a: Money, b: Money) out bool { ... }     // 100 paise eq 1 rupee
+
+`pure `operator(hash)
+vajram moneyHash(m: Money) out int64 { ... }
+```
+
+| Operands                      | `same`                                       | `eq`                                         |
+|-------------------------------|----------------------------------------------|----------------------------------------------|
+| A value model                 | Every field `same`                           | Its `` `operator(eq) ``, else `same`         |
+| An object model               | The same object                              | Its `` `operator(eq) ``, else `same`         |
+| `float32`, `float64`          | Bitwise: `NaN same NaN`, `0.0 not same -0.0` | IEEE 754: `NaN not eq NaN`, `0.0 eq -0.0`     |
+| Other primitives, `string`    | By value                                     | By value                                     |
+
+* **Declaring `eq`.** An `` `operator(eq) `` vajram is `` `pure `` and non-errable, takes two inputs of the model's type
+  and returns `bool`. It must be reflexive, symmetric and transitive; the compiler cannot check this.
+* **`eq` and `hash` go together.** A model that declares `` `operator(eq) `` must declare `` `operator(hash) ``, and the
+  other way round: values that are `eq` must have the same hash.
+* **Collections** (`Set` elements and `Map` keys) use `eq` by default. A collection can be configured to use `same` or
+  another equality instead (syntax undecided).
+* **The runtime uses `same`.** Deduplicating and caching calls compare inputs with `same`, never with a user-defined
+  `eq`: two inputs that are `eq` but not `same` can give different outputs.
 
 #### Failure
 
 A `now` vajram without `?` cannot fail, but integer arithmetic can:
 
-* Integer `div` and `rem` are errable (`T?`), unless the divisor is a constant other than zero.
-* Overflow in integer `+`, `sub` and `mul` fails the element, as a failure in an errable vajram does. So a vajram that
-  uses them must be errable.
+* Integer `div` and `rem` are errable (`T?`) with `DivideByZero`, unless the divisor is a constant other than zero.
+* Overflow in integer `+`, `sub` and `mul` fails the element with `Overflow`, as a failure in an errable vajram does.
+  So a vajram that uses them must be errable.
 * Float arithmetic never fails. It follows IEEE 754: division by zero gives an infinity, and invalid operations give NaN.
 
 Since an operator is a call, operator vajrams follow the rules for
@@ -828,50 +858,55 @@ label: string = if (score ge
   4) { "known" }
   else { "new" };
 
-area: float64 = if (shape is
-  Circle c) { c.radius mul c.radius mul 3.14 }
-  Rect r) { r.width mul r.height };
+area: float64 = if (shape isa
+  c: Circle) { c.radius mul c.radius mul 3.14 }
+  r: Rect) { r.width mul r.height };
 ```
 
 * **Form.** `if (` is followed by one or more arms, `condition) { block }`, and then, where required, by
   `else { block }`. A block is a logic block: statements, then the value it yields.
-* `if`, `is` and `else` are keywords.
+* `if`, `isa` and `else` are keywords.
 * **One arm.** The condition is any `bool` expression: `if (rating ge 0 and rating le 10) { ... } else { ... }`.
 * **Several arms.** The first condition is `subject op operand`, and each later arm gives only a new operand for the
   same subject and operator: `4)` above means `score ge 4`. `op` is the condition's top-level operator, which must be
-  `eq`, `lt`, `le`, `gt`, `ge` or `is`, optionally negated with `not`. Anything else at the top level is a compile
+  `eq`, `same`, `lt`, `le`, `gt`, `ge` or `isa`, optionally negated with `not`. Anything else at the top level is a compile
   error: in `if (a and v ge 8) { ... } 4) ...`, the top-level operator is `and`.
 * **Evaluation.** The subject is evaluated once. Arms are tried in order, and an arm's operand is evaluated only when
   that arm is tried. Only the chosen block runs.
-* **`is` arms.** With `is`, each arm names a variant of the subject's union (see [`is`](#is)), and may bind it:
-  `Circle c) { ... }` makes `c` an immutable borrow of the variant's value, visible only in that arm's block. An arm
-  may name a union that was flattened into the subject's union (`Payment p`); it matches all of that union's variants.
-  Binding a variant with no fields, or binding with `not is`, is a compile error.
+* **`isa` arms.** With `isa`, each arm is written like a declaration, name first:
+    * `c: Circle)` matches the variant `Circle` and binds it: `c` is an immutable borrow of the variant's value,
+      visible only in that arm's block.
+    * `_: Unknown)` matches without binding. An unused binding must be written `_`.
+    * `p: Payment)` names a union flattened into the subject's union, and matches all of its variants.
+    * `v)` and `_)`, with no type, are a catch-all: they match every variant the arms before them did not. `v`'s type
+      is the union of those variants. A catch-all is the last arm, and makes the `if` exhaustive.
+    * Binding a variant with no fields (other than to `_`), or binding with `not isa`, is a compile error.
 * **`else` is required** unless the `if` is exhaustive, also when the `if`'s value is not used (a guard is written
-  `if (amount lt 0) { throw "negative"; } else { }`). An `if` is exhaustive only when its operator is `is` (not
-  negated) and its arms cover every variant of the subject. Then `else` would never run, so writing it is a compile
+  `if (amount lt 0) { throw new Negative(amount = amount); } else { }`). An `if` is exhaustive only when its operator
+  is `isa` (not negated) and its arms cover every variant of the subject, or it has a catch-all. Then `else` would never run, so writing it is a compile
   error, and so is any other arm that can never match (a variant named twice). Adding a variant to a union therefore
   breaks every exhaustive `if` over it until the new variant is handled.
 * **The end.** An `if` ends after its `else` block, or, when exhaustive, at the first token that cannot start another
   arm: in practice the `;`, `)`, `}` or `,` that follows it.
 * **Types.** Every block's value has the same type, including `?`. Where the `if` is expected to give a union, a block
   may give one of its variants (see [Flattening and conversion](#flattening-and-conversion)).
-* **Errable subjects.** The subject cannot be errable (`T?`). Handle the error first.
+* **Errable subjects.** An errable (`T?`) subject is written `x?` and handled as described in
+  [Handling errors with `if`](#handling-errors-with-if). Without the `?`, an errable subject is a compile error.
 * **Failure.** A `throw` in a block fails the element, so the vajram must be errable. A `throw` cannot be in a
   dependency's resolver (as for integer arithmetic, see [Integer arithmetic in resolvers](#integer-arithmetic-in-resolvers)).
-* **Must-consume values.** `is` only borrows the subject. A binding cannot move a must-consume value out of the
+* **Must-consume values.** `isa` only borrows the subject. A binding cannot move a must-consume value out of the
   union. Every arm must leave each must-consume value in the same state (see [Paths](#paths)).
 * `if` can be used wherever an expression can: in fields, resolvers and `out` blocks.
 
-#### `is`
+#### `isa`
 
-`is` is a comparison operator that tests which variant a [union](#tagged-unions) holds: `payment is Card` and
-`payment not is Cash` are `bool` expressions.
+`isa` is a comparison operator that tests which variant a [union](#tagged-unions) holds: `payment isa Card` and
+`payment not isa Cash` are `bool` expressions.
 
 * The left operand must be a union, and not errable. The right is a variant: an existing model by its name, an inline
   variant by its short name (`Cash`, not `Payment.Cash`), or a union flattened into the left operand's union.
-* A name for the variant's value (`payment is Card c`) can be written only where it has a block to live in: as the
-  condition of an `if` arm.
+* A name for the variant's value (`c: Card)`) can be written only where it has a block to live in: as an arm of an
+  `if`.
 
 ### Effects
 
@@ -988,14 +1023,290 @@ A vajram is *errable* if it declares its output as `out T?` (an errable now vajr
 vajram is inherently errable, and an output type takes either `?` or `~`/`~~`, never both. Errability is never inferred
 from anything else.
 
-* A now vajram without `?` (`out T`) is non-errable. It cannot fail: a `throw` in it is a compile error.
+* A now vajram without `?` (`out T`) is non-errable. It has no local errors: a `throw` in it is a compile error. It can
+  still fail with a [nonlocal error](#nonlocal-errors).
 * A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its
   output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
 * The built-in `callHttp` and `readFileAsString` are soon, hence errable. Their failures (network errors, missing files)
   are per-input errors, not crashes.
 
 A facet declared `T?` is *handled*: the author sees the result with the errable accessors (`facet?valuePresent()`,
-`?errorPresent()`, `?default(...)`, etc.). A facet declared as plain `T` is *propagating*: see below.
+`?errorPresent()`, `?default(...)`, etc.) or with an [`if`](#handling-errors-with-if). A facet declared as plain `T` is
+*propagating*: see below.
+
+### Errors
+
+An error is a value. What a vajram can fail with is part of its type, as its output is.
+
+There are two kinds of error:
+
+* **Local errors** arise at a point in the code: a `throw`, a division by zero, an index out of bounds, an overflow, a
+  passed deadline on a delegated call. Every local error a vajram can fail with is in its
+  [error domain](#error-domains), and callers must handle or propagate it.
+* **Nonlocal errors** arise from the state of the whole program, not from the code where they surface: running out of
+  memory, overflowing the stack, a fault in the runtime, a cancellation. Any vajram can fail with one. They are in no
+  domain, so handling them is optional, but once they surface they are errors like any other
+  (see [Nonlocal errors](#nonlocal-errors)).
+
+#### Error models
+
+Errors are models. An error model is declared with `err` in place of `model`:
+
+```keka
+err NotFound(id: string)
+
+`union
+err StatementError {
+  NotFound;
+  Invalid(field: string; reason: string);
+  TooLate();
+}
+```
+
+* An error model is always a value model, so `` `val `` is implied and not written. It compares by content, can be sent
+  over the wire, and can be stored across `~~`. `` `val ``, `` `obj `` or `` `MustConsume `` on an error model is a
+  compile error.
+* An error union (`` `union err ``) may only have error-model variants. Its inline variants are error models.
+* Error models are ordinary models in every other way: they can be fields, inputs and outputs, and are tested with
+  `isa`.
+* **`err` as a type** means any error: `cause: err`, `List<err>`. It is the union of every error model.
+* The runtime attaches to every error, outside its fields: the [call path](#call-path) where it was raised, its cause
+  when it was raised while handling another error, and secondary errors (see [End of life](#end-of-life)). These are
+  for reporting. They do not affect equality.
+* Errors that the language itself raises are error models in `lang.errors`, listed below.
+
+#### Error domains
+
+A vajram's *error domain* is the set of local errors it can fail with. It is written in angle brackets after the
+errability marker:
+
+```keka
+vajram commitStatement(id: string) out Statement?<StatementError> { ... }
+vajram fetchUser(id: string) out User~<NotFound, StatementError.TooLate> permit callers public { ... }
+vajram relay(id: string) out Blob~~<err> permit callers public { ... }   // open: any error
+vajram findUser(id: string) out User? permit callers public { ... }      // public now, bare: a value or nil
+```
+
+| Written           | Domain                                                                           |
+|-------------------|----------------------------------------------------------------------------------|
+| `<X, Y, ...>`     | Closed: exactly these errors. Checked against the body                           |
+| `<>`              | Empty: no local errors                                                           |
+| `<err>`           | Open: any error                                                                  |
+| `<_>`             | Inferred from the body, as `_` means "infer" in `Call<_, T>`                      |
+| bare (no `<...>`) | Depends on where it is written; see below                                        |
+
+* The brackets take one or more error models or error unions, separated by `,`. Unions are flattened, as in a union
+  body. The domain is the set of resulting variants.
+* A domain is part of the type, so it can be written wherever a `T?` is: `results: string?<NotFound>...`,
+  `Call<_, User?<NotFound>>`, `Map<string, User?<NotFound, Unavailable>>`.
+* A long or often repeated list is written once as an error union and named in its place:
+  `` `union err AccountErrors { NotFound; StatementError; Frozen(); } ``, then `out Account~<AccountErrors>`.
+* A domain is allowed only on an errable type (`?`, `~` or `~~`). It does not make a type errable: errability is still
+  declared only by `?` or `~`/`~~`.
+* `err` is a keyword. It declares an error model, is the type of any error, and opens the error arms of an
+  [`if`](#handling-errors-with-if).
+
+**What is in the domain.** A vajram's domain is the union of:
+
+1. **Its body's errors:** the types of the errors it throws; the errors of the operations it uses (integer `div`, an
+   index out of bounds, overflow); the domains of its propagating dependency facets (declared plain `T`, or `T...` over
+   a fanout); the domains of errable inline calls left unhandled; and the domain of the vajram its output delegates to.
+   A handled facet (`T?`) adds nothing, unless its error is thrown again.
+2. **Its completion's errors:** a soon or later vajram adds the errors of its
+   [delegation mode](#errors-added-by-delegation). They are never written, and are in the domain whatever is written:
+   `out T~<>` fails only with its delegation errors.
+
+**Bare outputs.** A bare output means what is most common for its vajram:
+
+| Vajram                                                      | Bare `T?` (now)                 | Bare `T~`, `T~~`               |
+|-------------------------------------------------------------|---------------------------------|--------------------------------|
+| Not `public`                                                | `<_>`: inferred                 | `<_>`: inferred                |
+| `public` (so every `` `outsideProcess `` vajram)            | `<>`: a value or `nil`          | **Compile error**: write the domain |
+| A [vajram trait](#vajram-trait)                             | `<>`                            | **Compile error**              |
+| Calls on injected native objects                            | `<>`                            | **Compile error**              |
+
+* **A public now vajram** with a bare `T?` is a nullable lookup: it cannot raise local errors. If its body can (an
+  integer `+` can overflow), the compiler names the errors to declare or handle.
+* **A public soon or later vajram** must write its domain: `<X, ...>`, `<>`, `<err>` or `<_>`. A bare one is rejected
+  so that making a vajram `public` never silently turns its inferred domain into an open one.
+* **`<_>` on a `public` vajram** publishes the inferred domain: callers see whatever the body raises, and the contract
+  changes when the body does.
+* **`<err>`** opens a domain explicitly, for example on a vajram that is not `public` but should not commit its callers
+  to the errors its body raises today.
+* **Callers see the signature.** Every caller, in the same compilation unit or not, sees a `public` vajram's domain as
+  its signature states it, never the body's inferred errors.
+* **Checking.** Where a closed or empty domain is written (or implied by a bare public output), the body's errors must
+  be inside it. Otherwise it is a compile error that names the missing variants. A declared domain may be wider than
+  the body's, which leaves room to add errors without changing the contract.
+* Since a domain is a set of models, the same error raised through two paths is one variant.
+
+#### Errors raised by the language
+
+Operations that can fail raise local errors from `lang.errors`. They enter the domain of the vajram that uses them.
+
+| Error              | Raised by                                                                     |
+|--------------------|-------------------------------------------------------------------------------|
+| `DivideByZero()`   | Integer `div` and `rem`, unless the divisor is a constant other than zero     |
+| `Overflow()`       | Integer `+`, `sub` and `mul`                                                  |
+| `IndexOutOfBounds(index: int64; size: int64)` | Reading a `List` at an index                       |
+
+These are local errors even though they usually mean a mistake in the code: the mistake is in the vajram where the
+logic is written, so that is where the error belongs.
+
+#### Errors added by delegation
+
+Each completion mode adds the errors that can happen to the delegated work itself, whatever the work does. A mode
+includes the errors of the modes before it: a later vajram has the soon errors too.
+
+**Now** adds no local errors. A now vajram's domain is its body's errors.
+
+**Soon** (`~`) adds errors of work that runs outside the current thread, modelled on
+[gRPC status codes](https://grpc.io/docs/guides/status-codes/). They are the codes that describe the call rather than
+what the callee did; codes such as `NOT_FOUND` or `INVALID_ARGUMENT` belong to the callee's own domain.
+
+| Error                   | Meaning                                                          | gRPC                 |
+|-------------------------|------------------------------------------------------------------|----------------------|
+| `DeadlineExceeded()`    | The work did not finish before its deadline                      | `DEADLINE_EXCEEDED`  |
+| `Unavailable()`         | The work could not be started or reached, and may succeed later  | `UNAVAILABLE`        |
+| `ResourceExhausted()`   | A quota, rate limit or queue was full                            | `RESOURCE_EXHAUSTED` |
+| `Unknown(message: string)` | The work failed with an error its binding does not map        | `UNKNOWN`            |
+
+**Later** (`~~`) adds errors of durable, asynchronous tasks: work that is queued, may run in another process, and is
+resumed from stored state. They are drawn from what the established task systems report
+([Temporal](https://docs.temporal.io/references/failures), AWS Step Functions, Celery, Azure Durable Functions):
+
+| Error                   | Meaning                                                          | Comparable to |
+|-------------------------|------------------------------------------------------------------|---------------|
+| `ScheduleTimeout()`     | The task waited too long in the queue before any worker started it | Temporal schedule-to-start timeout; Celery `expires` |
+| `HeartbeatTimeout()`    | The worker running the task stopped reporting progress, for example because it died | Temporal heartbeat timeout; Step Functions `States.HeartbeatTimeout`; Celery `WorkerLostError` |
+| `Terminated(reason: string)` | The task was stopped from outside, by an operator or another process | Temporal `TerminatedFailure`; Celery revoke; Step Functions `StopExecution` |
+| `RetriesExhausted()`    | The runtime retried the task and gave up. The last attempt's error is its cause | Celery `MaxRetriesExceededError`; Step Functions retry `MaxAttempts` |
+| `PayloadTooLarge()`     | The task's stored inputs, state or output exceeded the store's limit | Step Functions `States.DataLimitExceeded`; Temporal blob size limit |
+| `VersionMismatch()`     | The task was resumed by code that cannot continue the state stored by older code | Temporal non-determinism error; Durable Functions versioning |
+
+* For now, every error added by delegation is local: callers must handle or propagate it.
+
+#### Throwing
+
+`throw` takes an error value: `throw new StatementError.Invalid(field = "rating"; reason = "out of range");`.
+
+* The value's type must be an error model. `throw "message"` is a compile error.
+* `throw` fails the element. It is a compile error in a non-errable vajram and in a dependency's resolver.
+* A bound error can be thrown again: `throw e`. Its type joins the domain.
+* Errors that the language raises (the tables above, and nonlocal errors) cannot be constructed or thrown by user code,
+  except that a bound one can be thrown again.
+
+#### Nonlocal errors
+
+| Error              | Meaning                                         |
+|--------------------|-------------------------------------------------|
+| `OutOfMemory()`    | The program could not allocate memory           |
+| `StackOverflow()`  | A thread's stack was exhausted                  |
+| `RuntimeFault(message: string)` | A fault in the runtime itself        |
+| `Cancelled()`      | The work was cancelled from outside             |
+
+* Nonlocal errors are marked `` `nonlocal `` in `lang.errors`. Only the language declares them.
+* Any vajram, errable or not, can fail with a nonlocal error. "Non-errable" means a vajram has no local errors.
+* **Nonlocal is only about the domain.** A nonlocal error is never part of a domain and never has to be handled. In every
+  other way it is an error like any other, with no special cases:
+    * Through a plain `T` facet it propagates and fails the element, as a local error does. It does not widen the
+      caller's domain.
+    * A `T?` holds it like any other error: `?errorPresent()` is true, `?default(...)` gives the fallback, an `if` arm
+      that names it (`e: OutOfMemory) { ... }` in its `err` group) binds it, and `else` takes it.
+    * In an exhaustive `if`, which has no `else`, a nonlocal error that no arm names propagates, as through a plain `T`.
+* So a vajram that handles a nonlocal error, for example with a default, continues. If the condition passes (memory is
+  freed, say), the program goes on normally.
+
+**Cancellation.** `Cancelled` is raised in work that was cancelled from outside it: a losing hedged attempt, a request
+cancelled by its caller, and in future a subtree of the call graph cancelled by an external trigger (for example to
+break a deadlock).
+
+* **Cancelled work stops.** The runtime guarantees that no code runs inside a cancelled scope after the cancellation,
+  whether or not that code handles `Cancelled`. Handling `Cancelled` inside the cancelled scope cannot keep it running.
+* **Code outside the cancelled scope continues.** When `v1` calls `v2` and only `v2` is cancelled, `v1` receives
+  `Cancelled` from `v2` and handles it as it would any error: with a `T?` facet it can fall back and finish.
+* When a whole request is cancelled, every scope in it is cancelled, so none of the request's code continues.
+
+#### Handling errors with `if`
+
+An errable value is handled with an `if` whose subject is written `x?`. Its arms are the value's arms, as for any
+[`isa`](#conditionals-if), an `err { ... }` group of error arms, and `nil)`:
+
+```keka
+r: Statement? = fetchStatement(id = id);   // a soon callee whose body errors are StatementError
+
+msg: string = if (r? isa
+  err {
+    n: NotFound) { "no statement " + n.id }
+    i: StatementError.Invalid) { i.field + ": " + i.reason }
+    _: StatementError.TooLate) { "too late" }
+    _: DeadlineExceeded) { "slow; try again" }
+    e) { throw e; }                          // every other error
+  }
+  s: Statement) { s.text }
+  nil) { "" };
+```
+
+* **Value arms** follow the [`isa` arms](#conditionals-if) rules. `s: Statement)` matches the value; when `T` is a
+  union, value arms name its variants. `v)` with no type takes the whole value, of type `T`.
+* **The `err` group** holds the error arms, written the same way: `n: NotFound)` binds an error of that model,
+  `_: TooLate)` matches without binding, `e)` and `_)` are a catch-all for every error the arms before them did not
+  name, local or nonlocal. A catch-all's binding has the union of those errors as its type, so `e) { throw e; }`
+  rethrows exactly the remaining domain. A named model is a variant of the subject's domain, a union flattened into
+  it (`e: StatementError)`), or a nonlocal error. An `if` has at most one `err` group.
+* **`nil)`** matches an absent value. `nil` is a keyword.
+* An unused binding must be written `_`, for values and errors alike.
+* **Exhaustiveness.** The `if` is exhaustive when it covers the value, every variant of the domain, and `nil`. The
+  `err` group covers the domain when it names every variant or has a catch-all. Nonlocal errors are not needed for
+  this; those not named propagate. An exhaustive `if` has no `else`. A non-exhaustive `if` handles in its `else`
+  everything its arms do not name: the value, `nil`, and every error, local or nonlocal.
+* Since the body errors of a non-`public` callee are inferred, adding a `throw`, or an operation that can fail, to a
+  callee breaks exhaustive `if`s over it in the same compilation unit until the new error is handled. A `public`
+  callee's domain changes only when its author changes the contract.
+* An arm's block may `throw`, including the bound error: handling an error and raising another one maps the error into
+  the vajram's own domain.
+* The other [rules for `if`](#conditionals-if) apply. An `err` group and `nil)` are allowed only with an `x?` subject.
+
+#### Domains of inputs, facets and model fields
+
+Outputs are covered above. A bare `T?` elsewhere means:
+
+| Position                                   | Bare `x: T?`                                         | Written domain                                  |
+|--------------------------------------------|------------------------------------------------------|-------------------------------------------------|
+| Vajram input                               | `<>`: a value or `nil`                               | `<X, ...>`, `<err>`: the input accepts those errors |
+| Dependency facet                           | The callee's domain, as its signature states it      | Checked: it must include the callee's domain    |
+| A vajram's own fields and locals           | `<_>`: inferred from the value                       | Checked: it must include the inferred domain    |
+| Model field                                | `<>`: a value or `nil`                               | `<X, ...>`, `<err>`: the field stores those errors |
+
+* **Inputs are nullable by default.** A caller passing a `T?` whose domain is not empty to a bare `T?` input must
+  handle the errors first, or the call is a compile error. A vajram that should receive errors says which:
+  `x: T?<NotFound>`, or `x: T?<err>` for any.
+* **Dependency facets** carry the callee's domain, per element for a fanout (`string?...`) and in `.resp` for `Call`.
+* **Model fields are nullable by default**, like inputs. A model can be constructed wherever it is visible, so the
+  compiler cannot see every value stored in a field, and a value model's fields are part of what is sent over the wire
+  and stored across `~~`. Their domain therefore never depends on the code that builds them. A model that stores errors
+  on purpose (a report of failed items, say) declares which: `failure: Item?<ItemError>`, or `<err>` for any. `<_>` on
+  a model field is a compile error. Storing a `T?` whose domain is not inside the field's is a compile error; handle or
+  map the error first.
+* **A vajram's own fields** are private to it, so the compiler sees every value they hold, and their domains are
+  inferred. Reading one in an `if` can then be exhaustive. When the inferred set is long or keeps changing, `<err>`
+  makes it open, so readers handle it with a catch-all.
+
+#### Reporting
+
+When an entry-point (`` `outsideProcess ``) call fails, the error model, with its fields, call path and causes, is
+reported to the program's caller. The CLI prints it and exits non-zero. How errors are serialized for other callers
+follows model serialization ([GAP-22](KEKA_GAPS.md)).
+
+#### Open questions
+
+* **Global delegation errors.** Some soon and later errors may be better treated like nonlocal errors, optional to
+  handle. A request-wide deadline, for example, is a property of the whole request rather than of one call. For now all
+  of them are local.
+* **Cancelling a subtree.** How a part of the call graph is cancelled from outside (who may trigger it, and how the
+  target is named) is not yet designed.
+* **The later errors** are a first cut. `AlreadyStarted` (a second task with the same identity, as Temporal reports)
+  depends on [Effect keys](#effect-keys).
 
 ### Vectorized calls and failure isolation
 
@@ -1222,13 +1533,13 @@ variants already behave like labels, since each is a distinct type.
 **Why the rule.** If a type parameter could be a variant, `` `union model Either<A, B> { A; B; } `` would:
 
 * **Collapse.** `Either<Card, Card>` has one variant, not two, since the tag is the type. Generic code such as
-  `if (e is A a) { ... } B b) { ... }` sends every value to the first arm when `A` and `B` are the same.
+  `if (e isa a: A) { ... } b: B) { ... }` sends every value to the first arm when `A` and `B` are the same.
 * **Change shape per instantiation.** `Either<Card, Payment>` flattens to `Payment`'s variants. Exhaustiveness and
   unreachable arms could be checked only for each use, not once for the generic definition, and errors would surface
   in callers.
 * **Have no fixed layout.** A `public` generic vajram returning such a union would have a different representation per
   instantiation, which hinders separate compilation, `~~` persistence and remote calls.
-* **Need runtime types.** `x is A` inside generic code works only if every value carries its type at runtime, which
+* **Need runtime types.** `x isa A` inside generic code works only if every value carries its type at runtime, which
   ties the language to monomorphization.
 
 With the rule, `Either<A, B> { Left(value: A); Right(value: B); }` has exactly two variants for every instantiation:
@@ -1457,7 +1768,7 @@ semantics.
   an abstract value class so that `Integer` (a value class) and `BigInteger` (an identity class) can both extend it.
 * On an *either* type, the compiler allows only what is valid for both kinds. `copy`, sending to a remote callee, and
   persisting across `~~` are compile errors, and a vajram whose output is an *either* type is never deduped or cached.
-* `==` means "indistinguishable": equal contents for a value, the same object for an object.
+* `same` means "indistinguishable": equal contents for a value, the same object for an object.
 * If [drafts](#drafts) are added, their notation must be the same for every model, so that code written against an
   *either* parent means the same thing whichever implementation it receives.
 
@@ -1471,7 +1782,7 @@ value model, for example a `Store#InMemory` value implementation of an object mo
 * A mutable value moves when it is converted (`*Store#InMemory` to `*Store`), and must not be held anywhere else. This
   avoids C#'s pitfall, where mutating through the interface changes the boxed copy but not the original.
 * An immutable value can be boxed without moving, since neither side can change. Each conversion creates a new
-  identity, so two conversions of the same value are not `==` as `Store`.
+  identity, so two conversions of the same value are not `same` as `Store`.
 * Turning an immutable value into a mutable one needs an explicit `copy`, as everywhere else.
 * A `Store` can never be used as a `Store#InMemory`: that would allow copying an object.
 * Value models cannot declare `end`, so a boxed value has nothing to end.
