@@ -17,7 +17,7 @@ vajram computeValue(a: float, b: float) out float{
 }
 
 // Invoked by the language runtime when two numbers are multiplied
-vajram binaryMultiply<T>(`batched operand1: T, `batched operand2: T) out T {
+vajram binaryMultiply<T>(operand1: `batched T, operand2: `batched T) out T {
   {
     list<#batch> = #batch.batches();
     // language native implementation of

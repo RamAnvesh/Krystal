@@ -8,8 +8,8 @@ program
     : keka_file
     ;
 
-// Every declaration is written `name: Type`, with annotations on the declaration written before the name
-// (e.g. `` `batched productId: string ``).
+// Every declaration is written `name: Type`, with its annotations after the colon, so that names line up
+// at the left (e.g. `` productId: `batched string ``).
 
 keka_file: package_decl imports_decl* top_level_file_element+ ;
 
@@ -29,7 +29,7 @@ model_def: annotation* MODEL ID LPAREN model_field_list? RPAREN;
 
 model_field_list: model_field (SEMI model_field)* SEMI?;
 
-model_field: annotation* ID COLON nowType (ASSIGN annotation_value)?;
+model_field: ID COLON annotation* nowType (ASSIGN annotation_value)?;
 
 // A custom annotation definition, e.g. `` `target(kinds = [VAJRAM]) `type table(name: string, indexed: bool = false) ``.
 // Its parameters are compile-time constants (see annotation_value); a trailing comma is allowed and
@@ -46,9 +46,9 @@ qualifiedName: ID ('.' ID)*;
 
 computed_facet : dependency_declaration | field;
 
-field : annotation* ID COLON type FANOUT? ASSIGN expr SEMI;
+field : ID COLON annotation* type FANOUT? ASSIGN expr SEMI;
 
-dependency_declaration: annotation* ID COLON type FANOUT? ASSIGN dependency_invocation ;
+dependency_declaration: ID COLON annotation* type FANOUT? ASSIGN dependency_invocation ;
 
 dependency_invocation : FANOUT? ID '(' (dep_input_resolver SEMI)* dep_input_resolver? ')' (ERRABLE func_call)? annotated_logic_block* SEMI ;
 
@@ -70,10 +70,10 @@ inputs_decl: IN ? '(' inputs_list? ')';
 
 inputs_list : (input_declaration COMMA)* input_declaration ;
 
-annotation_field: annotation* ID COLON annotation_field_type (ASSIGN annotation_value)?;
+annotation_field: ID COLON annotation* annotation_field_type (ASSIGN annotation_value)?;
 
 // A batched input is marked with the `batched annotation, not a #grouper.
-input_declaration: annotation* ID COLON input_type;
+input_declaration: ID COLON annotation* input_type;
 
 injection_decl: 'inject' '(' injections_list?')';
 
@@ -81,7 +81,7 @@ output_decl: OUT annotation* type;
 
 injections_list : (injection_declaration COMMA)* injection_declaration ;
 
-injection_declaration: annotation* ID COLON injection_type;
+injection_declaration: ID COLON annotation* injection_type;
 
 grouper: HASH ID;
 
@@ -170,7 +170,7 @@ throw_stat: THROW expr SEMI;
 assign_stat: (local_declaration ASSIGN)? expr SEMI;
 
 // A local variable may carry a completion marker (e.g. `x: Map<K, V>~`), unlike an input.
-local_declaration: annotation* ID COLON type;
+local_declaration: ID COLON annotation* type;
 
 // Alternatives are listed from tightest to loosest binding: postfix accessors, then prefix `not`, then
 // `mul div rem`, `+ sub`, the ordering comparisons, `eq`, `and`, `or`. A `not` written before a

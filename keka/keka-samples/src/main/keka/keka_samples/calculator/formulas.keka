@@ -4,12 +4,12 @@ vajram a2SqPlusB2Sq(a: int32, b: int32)
   out int32~
   permit callers `outsideProcess public {
 
-  `local a2: int32 = add(a = a; b = a);
+  a2: `local int32 = add(a = a; b = a);
 
-  `local b2: int32 = add(a = b; b = b);
+  b2: `local int32 = add(a = b; b = b);
 
-  `local a2sq: int32 = multiply(a = a2; b = a2);
-  `local b2sq: int32 = multiply(a = b2; b = b2);
+  a2sq: `local int32 = multiply(a = a2; b = a2);
+  b2sq: `local int32 = multiply(a = b2; b = b2);
 
   output: int32 = add(a = a2sq; b = b2sq);
 

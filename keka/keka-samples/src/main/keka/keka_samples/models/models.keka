@@ -9,7 +9,7 @@ model Money(amountMinor: int64; currency: string = "INR")
 // other models.
 `val
 model Account(
-  `idField id: string;
+  id: `idField string;
   owner: string;
   balance: Money;
   nickname: string?;

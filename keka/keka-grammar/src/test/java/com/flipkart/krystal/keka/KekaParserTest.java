@@ -106,7 +106,7 @@ public class KekaParserTest {
 
   @Test
   void batchedInputsAreMarkedWithAnAnnotationNotAGrouper() {
-    assertThat(syntaxErrors("package t;\nvajram v(`batched a: string) out string { { a } }"))
+    assertThat(syntaxErrors("package t;\nvajram v(a: `batched string) out string { { a } }"))
         .isEmpty();
     assertThat(syntaxErrors("package t;\nvajram v(#batch string a) out string { { a } }"))
         .isNotEmpty();

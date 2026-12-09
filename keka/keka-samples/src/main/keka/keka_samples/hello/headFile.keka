@@ -11,7 +11,7 @@ vajram headFile(numChars: int32, filePath: string)
     out string~
     inject (console: ConsoleWriter)
     permit callers `outsideProcess public{
-  `local fileContent: string = readFileAsString(path = filePath);
+  fileContent: `local string = readFileAsString(path = filePath);
 
   out ~{
     console.println("Returning first " + numChars + " chars of file " + filePath);

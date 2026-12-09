@@ -99,17 +99,17 @@ Every declaration is written name first, `name: Type`: vajram inputs, injections
 annotation parameters.
 
 ```keka
-vajram greetFriends(`batched userId: string, limit: int32) out string~ inject (console: ConsoleWriter) {
+vajram greetFriends(userId: `batched string, limit: int32) out string~ inject (console: ConsoleWriter) {
   friendIds: string... = ...getFriendIds(userId = userId);
-  `local greeting: string = makeGreeting(userId = userId);
+  greeting: `local string = makeGreeting(userId = userId);
   out { ... }
 }
 
-model Account(`idField id: string; owner: string; tier: int32 = 1)
+model Account(id: `idField string; owner: string; tier: int32 = 1)
 ```
 
-* **Annotations before the name apply to the declaration**: `` `batched userId: string ``, `` `own tx: Transaction ``,
-  `` `local greeting: string ``. Annotations written after the colon would apply to the type; none exist yet.
+* **Annotations go after the colon**, before the type: `` userId: `batched string ``, `` tx: `own Transaction ``,
+  `` greeting: `local string ``. So every declaration starts with its name, and names line up at the left.
 * A fanout facet's `...` follows its type: `paths: string... = [a, b]`.
 * A vajram's output type follows `out`, as before: `out string`, `out int64~`.
 * Every declaration states its type. Leaving it out where it can be inferred is a
@@ -216,10 +216,10 @@ position; the only marker is `` `own `` (name undecided):
 | Position                                                       | Owner or borrow?                                                     |
 |----------------------------------------------------------------|----------------------------------------------------------------------|
 | A local or facet bound to a new value (`new`, a call's output) | Owner                                                                |
-| A local bound to another variable (`t2: Transaction = tx`)     | Borrow. `` `own t2: Transaction = tx `` moves ownership instead.     |
+| A local bound to another variable (`t2: Transaction = tx`)     | Borrow. `` t2: `own Transaction = tx `` moves ownership instead.     |
 | An output                                                      | Always transfers ownership to the caller                            |
 | A model field, or a container element                          | Always owner                                                         |
-| An input                                                       | Borrow (`tx: *Transaction`). `` `own tx: Transaction `` takes it over. |
+| An input                                                       | Borrow (`tx: *Transaction`). `` tx: `own Transaction `` takes it over. |
 
 * Ownership moves by returning the value, by passing it to an `` `own `` input, by storing it in a field or container,
   or by binding it with `` `own ``. Using the previous owner afterwards is a compile error.
@@ -229,7 +229,7 @@ position; the only marker is `` `own `` (name undecided):
 ```keka
 vajram begin() out *Transaction~ { ... }                          // transfers ownership to the caller
 vajram debit(tx: *Transaction, ...) out void~ { ... }              // borrows: works inside the transaction
-vajram finish(`own tx: Transaction, ok: bool) out void~ { ... }     // takes it over: must commit or roll back
+vajram finish(tx: `own Transaction, ok: bool) out void~ { ... }     // takes it over: must commit or roll back
 
 vajram transfer(...) out void~ {
   tx: *Transaction = db.begin();                                 // owner
@@ -885,7 +885,7 @@ two names are defined; any other `#name` is a compile error.
   defined in source (not the built-in system vajrams), and `vajram#req` is rejected if `vajram` doesn't permit the
   current vajram as a caller.
 
-An input is marked as batched with the `` `batched `` annotation (``(`batched productId: string)``), not with a `#`
+An input is marked as batched with the `` `batched `` annotation (``(productId: `batched string)``), not with a `#`
 prefix.
 
 ### Pairing responses with their requests
@@ -993,12 +993,12 @@ immediate and transitive dependencies at the point of dependency declaration. Fo
 vajram computeValue(seed: int) out Result {
   
   initialResult: Result = computeInitialResult(input = seed; `provider {
-    `selector1 initialStrategy: Strategy = new ConservativeStrategy();
+    initialStrategy: `selector1 Strategy = new ConservativeStrategy();
     yield initialStrategy //You can yeild more than one value here
   });
   
   finalResult: Result = computeFinakResult(input = seed; `provider {
-    `selector2 finalStrategy: Strategy = new AggressiveStrategy();
+    finalStrategy: `selector2 Strategy = new AggressiveStrategy();
     yield finalStrategy
   });
   

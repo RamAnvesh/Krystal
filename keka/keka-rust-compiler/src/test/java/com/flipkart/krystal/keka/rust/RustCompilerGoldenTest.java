@@ -427,7 +427,7 @@ class RustCompilerGoldenTest {
       Path source = Files.createDirectories(tempDir.resolve("src" + grouper));
       Files.writeString(
           source.resolve("v.keka"),
-          "package g;\nvajram v(`batched a: string) out void { m: Map<#"
+          "package g;\nvajram v(a: `batched string) out void { m: Map<#"
               + grouper
               + ", string> = #"
               + grouper
@@ -472,7 +472,7 @@ class RustCompilerGoldenTest {
       throws IOException {
     String vajrams =
         "vajram open(x: string) out string { { x } }\n"
-            + "vajram batchy(`batched x: string) out string { { x } }\n"
+            + "vajram batchy(x: `batched string) out string { { x } }\n"
             + "vajram closed(x: string) out string permit callers somebodyElse { { x } }\n";
     String[][] cases = {
       {"req", "r: open#req", "true"},
@@ -492,7 +492,7 @@ class RustCompilerGoldenTest {
               + "vajram user("
               + c[1]
               + ") out void { { } }\n"
-              + "vajram batchedUser(`batched x: string, own: #batch, same: batchedUser#batch)"
+              + "vajram batchedUser(x: `batched string, own: #batch, same: batchedUser#batch)"
               + " out void { { } }\n");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + c[0])))
           .as(c[0])
@@ -1034,10 +1034,10 @@ class RustCompilerGoldenTest {
         `target(kinds = [CALLERS]) `type callersTag
         `target(kinds = [INJECTION]) `type injTag
         vajram other(a: string) out string { { a } }
-        @@VAJRAM@@ vajram v(@@INPUT@@ a: string) out @@OUTPUT@@ string
-            inject (@@INJECTION@@ logger: Logger) permit callers @@CALLERS@@ public {
-          @@FACET@@ x: string = "a";
-          @@DEPENDENCY@@ d: string = other(a = "x");
+        @@VAJRAM@@ vajram v(a: @@INPUT@@ string) out @@OUTPUT@@ string
+            inject (logger: @@INJECTION@@ Logger) permit callers @@CALLERS@@ public {
+          x: @@FACET@@ string = "a";
+          d: @@DEPENDENCY@@ string = other(a = "x");
           { d }
         }
         """;
@@ -1085,8 +1085,8 @@ class RustCompilerGoldenTest {
                 import model Money from other.pkg;
                 model Money(amountMinor: int64; currency: string = "USD";)
                 model Account(
-                  `idField id: string;
-                  `range(min = 0) tier: int32 = 1 mul 2;
+                  id: `idField string;
+                  tier: `range(min = 0) int32 = 1 mul 2;
                   nickname: string?;
                   history: List<Money>
                 )
@@ -1130,7 +1130,7 @@ class RustCompilerGoldenTest {
         List.of(
             new Case(
                 money
-                    + "`val model Account(`idField id: string; balance: Money; nick: string?; hist: List<Money>; m: Map<string, Money>; t: int32 = 1 + 2; f: float64 = 3)\n"
+                    + "`val model Account(id: `idField string; balance: Money; nick: string?; hist: List<Money>; m: Map<string, Money>; t: int32 = 1 + 2; f: float64 = 3)\n"
                     + vajram,
                 null),
             new Case(
@@ -1150,10 +1150,10 @@ class RustCompilerGoldenTest {
                 "contains itself (A -> B -> A)"),
             new Case("`val model A(self: A?)\n" + vajram, "contains itself (A -> A)"),
             new Case("`val model A(children: List<A>)\n" + vajram, null),
-            new Case("`val model A(`idField id: float64)\n" + vajram, "must be hashable"),
-            new Case("`val model A(`idField id: string?)\n" + vajram, "cannot be errable"),
+            new Case("`val model A(id: `idField float64)\n" + vajram, "must be hashable"),
+            new Case("`val model A(id: `idField string?)\n" + vajram, "cannot be errable"),
             new Case(
-                "`val model A(`idField id: Map<string, string>)\n" + vajram, "must be hashable"),
+                "`val model A(id: `idField Map<string, string>)\n" + vajram, "must be hashable"),
             new Case("`val model A(m: Map<float64, string>)\n" + vajram, "must be hashable"),
             new Case(
                 "`val model A(x: string)\n`val model A(y: string)\n" + vajram,
@@ -1163,7 +1163,7 @@ class RustCompilerGoldenTest {
             new Case("`idField `val model A(x: string)\n" + vajram, "cannot be applied to a model"),
             new Case("`type idField()\n" + vajram, "built into the language"),
             new Case(
-                "vajram w(`idField a: string) out void { { } }\n", "cannot be applied to an input"),
+                "vajram w(a: `idField string) out void { { } }\n", "cannot be applied to an input"),
             new Case(
                 money + "vajram w() out void { m: Money = new Money(amountMinor = 1); { } }\n",
                 null),
@@ -1209,7 +1209,7 @@ class RustCompilerGoldenTest {
             + "vajram begin() out Tx { { new Tx(id = \"t\") } }\n"
             + "vajram work(tx: *Tx) out string { { tx.id } }\n"
             + "vajram peek(tx: Tx) out string { { tx.id } }\n"
-            + "vajram commit(`own tx: Tx, after: string) out string { { after } }\n";
+            + "vajram commit(tx: `own Tx, after: string) out string { { after } }\n";
     String list =
         "`val model Item(name: string)\n"
             + "vajram fill(items: *List<Item>) out string { { \"ok\" } }\n"
@@ -1220,7 +1220,7 @@ class RustCompilerGoldenTest {
             new Case("model A(x: string)\n", "must declare its kind"),
             new Case("`val `obj model A(x: string)\n", "declares both `val and `obj"),
             new Case("`val `MustConsume model A(x: string)\n", "only an object model can be"),
-            new Case("`obj model A(`idField id: string)\n", "cannot have `idField fields"),
+            new Case("`obj model A(id: `idField string)\n", "cannot have `idField fields"),
             new Case(
                 "`obj model S(x: string)\n`val model V(s: S)\n",
                 "Value model 'V' cannot hold an object"),
@@ -1243,7 +1243,7 @@ class RustCompilerGoldenTest {
                     + "vajram v(s: S) out string permit callers `outsideProcess public { { \"x\" } }\n",
                 "objects cannot cross a process boundary"),
             new Case(
-                "`val model A(x: string)\nvajram v(`own a: A) out void { { } }\n",
+                "`val model A(x: string)\nvajram v(a: `own A) out void { { } }\n",
                 "`own on input 'a' has no effect"),
             new Case("`val `own model A(x: string)\n", "cannot be applied to a model"),
             // Mutable borrows.
@@ -1295,14 +1295,14 @@ class RustCompilerGoldenTest {
                 tx
                     + "vajram v(t: Tx) out string { c: string = commit(tx = t; after = \"x\"); { c } }\n",
                 "'t' is borrowed, so it cannot be consumed"),
-            new Case(tx + "vajram v(`own t: Tx) out string { { \"done\" } }\n", null),
+            new Case(tx + "vajram v(t: `own Tx) out string { { \"done\" } }\n", null),
             new Case(tx + "vajram v() out Tx { t: Tx = begin(); { t } }\n", null),
             new Case(
                 tx + "vajram v() out string { t: Tx = begin(); alias: Tx = t; { \"x\" } }\n",
                 "'t' (Tx) is never consumed"),
             new Case(
                 tx
-                    + "vajram v() out string { t: Tx = begin(); `own mine: Tx = t; c: string = commit(tx = mine; after = \"x\"); { c } }\n",
+                    + "vajram v() out string { t: Tx = begin(); mine: `own Tx = t; c: string = commit(tx = mine; after = \"x\"); { c } }\n",
                 null))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
@@ -1552,10 +1552,10 @@ class RustCompilerGoldenTest {
                 Path.of("borrows.keka"),
                 """
                 package test;
-                vajram fill(items: *List<string>, `own tx: Tx) out *List<string> {
+                vajram fill(items: *List<string>, tx: `own Tx) out *List<string> {
                   copy: *List<string> = [];
                   r: string = other(items = *copy; plain = copy);
-                  { `own mine: Tx = tx; copy }
+                  { mine: `own Tx = tx; copy }
                 }
                 """);
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();

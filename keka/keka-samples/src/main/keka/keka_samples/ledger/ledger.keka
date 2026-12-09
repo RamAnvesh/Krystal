@@ -37,7 +37,7 @@ vajram debit(tx: *Transaction, amountMinor: int64) out string {
 }
 
 // Takes the transaction over with `own: this is the operation that consumes it.
-vajram commit(`own tx: Transaction, debited: string) out Receipt {
+vajram commit(tx: `own Transaction, debited: string) out Receipt {
   { new Receipt(transactionId = tx.id; account = debited) }
 }
 
