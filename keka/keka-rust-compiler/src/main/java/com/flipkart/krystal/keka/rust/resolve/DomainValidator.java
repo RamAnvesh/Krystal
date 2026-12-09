@@ -239,7 +239,8 @@ final class DomainValidator {
     }
     forEachExpr(
         file, expr -> body[0] = body[0].plus(exprErrors(file, types, expr, handled, methodChains)));
-    forEachFail(file, thrown -> body[0] = body[0].plus(failErrors(types, thrown)));
+    Map<String, Domain> caught = caughtByCatchAlls(file);
+    forEachFail(file, thrown -> body[0] = body[0].plus(failErrors(types, thrown, caught)));
     for (ComputedFacet facet : file.vajram().computedFacets()) {
       if (facet instanceof Dependency dependency && !handlesErrors(dependency.type())) {
         body[0] = body[0].plus(calleeDomain(file, dependency.invocation().vajramName()));
@@ -285,8 +286,14 @@ final class DomainValidator {
     return Domain.EMPTY;
   }
 
-  /** The errors an {@code err} statement fails with: its model, or a union's variants. */
-  private Domain failErrors(ExprTypes types, Statement.Fail thrown) {
+  /**
+   * The errors an {@code err} statement fails with: its model, a union's variants, or, for an error
+   * caught by a catch-all ({@code e) { err e; }}), the errors that catch-all takes.
+   */
+  private Domain failErrors(ExprTypes types, Statement.Fail thrown, Map<String, Domain> caught) {
+    if (thrown.value() instanceof Expr.VarUse use && caught.containsKey(use.name())) {
+      return caught.get(use.name());
+    }
     TypeRef type = types.typeOf(thrown.value());
     if (type == null) {
       return Domain.EMPTY;
@@ -296,6 +303,31 @@ final class DomainValidator {
       return Domain.EMPTY; // reported by ErrorValidator
     }
     return model.isUnion() ? Domain.of(table.variantsOf(model)) : Domain.of(List.of(type.name()));
+  }
+
+  /** For each error catch-all's binding, the errors it takes: those the arms before it did not. */
+  private Map<String, Domain> caughtByCatchAlls(VajramFile file) {
+    Map<String, Domain> caught = new HashMap<>();
+    forEachExpr(
+        file,
+        expr -> {
+          if (expr instanceof Expr.If conditional && conditional.isHandle()) {
+            Domain remaining = valueDomain(file, conditional.subject());
+            for (Expr.IfArm arm : conditional.arms()) {
+              if (arm.kind() != Expr.ArmKind.ERROR) {
+                continue;
+              }
+              if (arm.isCatchAll()) {
+                if (arm.binding() != null) {
+                  caught.put(arm.binding(), remaining);
+                }
+              } else {
+                remaining = remaining.minus(resolve(List.of(arm.variant())).errors());
+              }
+            }
+          }
+        });
+    return caught;
   }
 
   private static boolean handlesErrors(TypeRef type) {
@@ -377,9 +409,109 @@ final class DomainValidator {
   }
 
   private void check(VajramFile file) {
+    forEachExprWithLocation(
+        file,
+        (expr, location) -> {
+          if (expr instanceof Expr.If conditional && conditional.isHandle()) {
+            checkHandle(file, conditional, location);
+          }
+        });
     checkOutput(file);
     checkDependencies(file);
     checkFlows(file);
+  }
+
+  /**
+   * Against the subject's domain: an error arm can match (its subject can fail with it, or it is
+   * nonlocal) and is not covered by an earlier arm; and {@code else} is written exactly when the
+   * arms do not cover the value, every error of the domain and {@code nil}.
+   */
+  private void checkHandle(VajramFile file, Expr.If conditional, SourceLocation location) {
+    Domain domain = valueDomain(file, conditional.subject());
+    String subject =
+        conditional.subject() instanceof Expr.VarUse use ? use.name() + "?" : "the subject";
+    boolean value = false;
+    boolean nil = false;
+    boolean errorCatchAll = false;
+    Set<String> named = new LinkedHashSet<>();
+    for (Expr.IfArm arm : conditional.arms()) {
+      switch (arm.kind()) {
+        case VALUE -> value = true;
+        case NIL -> nil = true;
+        case ERROR -> {
+          if (arm.isCatchAll()) {
+            if (!domain.open && named.containsAll(domain.errors)) {
+              diagnostics.error(
+                  location,
+                  "The catch-all error arm can never match: the arms before it already take every"
+                      + " error of "
+                      + subject
+                      + " "
+                      + domain.describe()
+                      + " (nonlocal errors are taken only by arms that name them)");
+            }
+            errorCatchAll = true;
+            continue;
+          }
+          ModelDef model = table.model(arm.variant());
+          if (model == null || !model.isError()) {
+            continue; // reported by ConditionalValidator
+          }
+          Set<String> matched = new LinkedHashSet<>(resolve(List.of(arm.variant())).errors());
+          boolean nonlocal = matched.stream().allMatch(SymbolTable::isNonlocalError);
+          if (!nonlocal && !domain.open && matched.stream().noneMatch(domain.errors::contains)) {
+            diagnostics.error(
+                location,
+                "The arm for '"
+                    + arm.variant()
+                    + "' can never match: "
+                    + subject
+                    + " cannot fail with it (its domain is "
+                    + domain.describe()
+                    + ")");
+          } else if (named.containsAll(matched)) {
+            diagnostics.error(
+                location,
+                "The arm for '"
+                    + arm.variant()
+                    + "' can never match: earlier arms already take it");
+          }
+          named.addAll(matched);
+        }
+      }
+    }
+    boolean errors = errorCatchAll || (!domain.open && named.containsAll(domain.errors));
+    boolean exhaustive = value && nil && errors;
+    if (exhaustive && conditional.elseBlock() != null) {
+      diagnostics.error(
+          location,
+          "The 'else' block can never run: the arms already cover the value, every error of "
+              + subject
+              + " "
+              + domain.describe()
+              + " and nil, so leave it out");
+    } else if (!exhaustive && conditional.elseBlock() == null) {
+      List<String> missing = new ArrayList<>();
+      if (!value) {
+        missing.add("the value");
+      }
+      if (!errors) {
+        missing.add(
+            domain.open
+                ? "any error (its domain is open: add a catch-all, 'e)')"
+                : "error(s) " + Domain.of(named).missingFrom(domain));
+      }
+      if (!nil) {
+        missing.add("nil");
+      }
+      diagnostics.error(
+          location,
+          "This 'if' over "
+              + subject
+              + " does not cover "
+              + String.join(", ", missing)
+              + ": add arms for them, or an 'else' block");
+    }
   }
 
   /** A written (or implied) output domain holds every body error. */

@@ -232,11 +232,23 @@ new_model: NEW ID LPAREN model_arg (SEMI model_arg)* SEMI? RPAREN
 // subject and operator: `if (score ge 8) {..} 4) {..} else {..}`,
 // `if (s isa c: Circle) {..} r: Rect) {..} _: Unknown) {..}`. In an `isa` test, a later arm `v)` or
 // `_)` with no type is a catch-all for the remaining variants.
-if_expr: IF LPAREN (if_condition RPAREN logic_block)+ (ELSE logic_block)?;
+// Handling an errable value: `if (r? isa err { n: NotFound) {..} e) {..} } s: Statement) {..} nil) {..}`.
+// The arms are the value's (`s: Statement)`, or `v)` for the whole value), one `err { ... }` group of
+// error arms, and `nil)`.
+if_expr: IF LPAREN ID ERRABLE ISA handle_arm+ (ELSE logic_block)?
+       | IF LPAREN (if_condition RPAREN logic_block)+ (ELSE logic_block)?
+       ;
 
-// `r: Rect`: a later arm of an `isa` test, naming a variant and its binding (`_` for none).
+handle_arm: ERR LCURLY (if_condition RPAREN logic_block)+ RCURLY
+          | if_condition RPAREN logic_block
+          ;
+
+// `r: Rect`: a later arm of an `isa` test, naming a variant and its binding (`_` for none). An error
+// arm may name a model declared inside an error union: `f: SettingError.Forbidden`.
 // Anything else is an expression.
-if_condition: ID COLON ID | expr;
+if_condition: ID COLON arm_type | expr;
+
+arm_type: ID (DOT ID)? | STRING;
 
 model_arg: ID ASSIGN expr;
 

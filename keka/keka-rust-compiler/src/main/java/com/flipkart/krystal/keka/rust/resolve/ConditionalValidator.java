@@ -89,6 +89,8 @@ final class ConditionalValidator {
             location, "The condition of an 'if' must be a bool, not '" + describe(condition) + "'");
       }
       requireElse(conditional, location, "a condition");
+    } else if (conditional.isHandle()) {
+      checkHandle(conditional, location);
     } else {
       TypeRef subject = types.typeOf(conditional.subject());
       if (subject != null && subject.errable()) {
@@ -249,6 +251,86 @@ final class ConditionalValidator {
           "The 'else' block can never run: the arms already cover every variant of '"
               + union.name()
               + "', so leave it out");
+    }
+  }
+
+  /**
+   * The shape of an {@code if (x? isa ...)}: an errable subject; value arms that name the value's
+   * type; error arms that name error models, with a catch-all last in the group; at most one {@code
+   * nil)} arm; and names that are used. Exhaustiveness, which needs the subject's domain, is
+   * checked by {@link DomainValidator}.
+   */
+  private void checkHandle(Expr.If conditional, SourceLocation location) {
+    TypeRef subject = types.typeOf(conditional.subject());
+    if (subject != null && !subject.errable()) {
+      String name =
+          conditional.subject() instanceof Expr.VarUse use ? written(use.name()) : "subject";
+      diagnostics.error(
+          location,
+          "'"
+              + name
+              + "?' needs an errable value ('T?'), but its type is '"
+              + describe(subject)
+              + "': use 'isa' without the '?'");
+      return;
+    }
+    boolean nil = false;
+    boolean valueCatchAll = false;
+    boolean errorCatchAll = false;
+    for (Expr.IfArm arm : conditional.arms()) {
+      checkBindingUsed(arm, location);
+      switch (arm.kind()) {
+        case NIL -> {
+          if (nil) {
+            diagnostics.error(location, "This 'if' has more than one 'nil)' arm");
+          }
+          nil = true;
+        }
+        case VALUE -> {
+          if (valueCatchAll) {
+            diagnostics.error(
+                location, "This value arm can never match: an earlier arm takes every value");
+          }
+          if (arm.isCatchAll()) {
+            valueCatchAll = true;
+          } else if (subject != null && !arm.variant().equals(subject.name())) {
+            ModelDef union = table.model(subject.name());
+            diagnostics.error(
+                location,
+                union != null && union.isUnion()
+                    ? "A value arm of 'if (x? isa ...)' names the value's type '"
+                        + subject.name()
+                        + "' (or is a catch-all): match its variants in a nested 'isa'"
+                    : "A value arm names the value's type '"
+                        + subject.name()
+                        + "', not '"
+                        + arm.variant()
+                        + "'");
+          } else {
+            valueCatchAll = true; // `s: T)` takes every value
+          }
+        }
+        case ERROR -> {
+          if (errorCatchAll) {
+            diagnostics.error(
+                location,
+                "The catch-all error arm must be the last in the 'err' group: the arms after it can"
+                    + " never match");
+          }
+          if (arm.isCatchAll()) {
+            errorCatchAll = true;
+          } else {
+            ModelDef model = table.model(arm.variant());
+            if (model == null || !model.isError()) {
+              diagnostics.error(
+                  location,
+                  "'"
+                      + arm.variant()
+                      + "' in the 'err' group is not an error model: declare it with 'err'");
+            }
+          }
+        }
+      }
     }
   }
 

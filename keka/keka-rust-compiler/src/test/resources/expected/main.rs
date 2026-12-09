@@ -748,6 +748,40 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "describeSetting" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for describeSetting", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::describe_setting::call(
+                vec![keka_samples::errors::error_handling::describe_setting::DescribeSettingInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for describeSetting");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "differentMoney" => {
             for _input in _inputs.keys() {
                 if !["amountMinor"].contains(&_input.as_str()) {
@@ -1891,6 +1925,40 @@ fn main() {
             };
             println!("{}", _output);
         }
+        "settingErrorKind" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for settingErrorKind", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::setting_error_kind::call(
+                vec![keka_samples::errors::error_handling::setting_error_kind::SettingErrorKindInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for settingErrorKind");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
         "settingIsForbidden" => {
             for _input in _inputs.keys() {
                 if !["key"].contains(&_input.as_str()) {
@@ -1923,6 +1991,47 @@ fn main() {
             .into_iter()
             .next()
             .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
+        "settingOrDefault" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for settingOrDefault", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::setting_or_default::call(
+                vec![keka_samples::errors::error_handling::setting_or_default::SettingOrDefaultInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for settingOrDefault");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
             println!("{}", _output);
         }
         "settingOrFail" => {

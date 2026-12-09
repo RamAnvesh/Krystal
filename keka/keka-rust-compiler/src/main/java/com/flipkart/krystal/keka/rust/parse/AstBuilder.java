@@ -22,6 +22,7 @@ import com.flipkart.krystal.keka.KekaParser.Func_callContext;
 import com.flipkart.krystal.keka.KekaParser.Func_call_in_output_logicContext;
 import com.flipkart.krystal.keka.KekaParser.Func_chainContext;
 import com.flipkart.krystal.keka.KekaParser.GrouperContext;
+import com.flipkart.krystal.keka.KekaParser.Handle_armContext;
 import com.flipkart.krystal.keka.KekaParser.If_conditionContext;
 import com.flipkart.krystal.keka.KekaParser.If_exprContext;
 import com.flipkart.krystal.keka.KekaParser.Imports_declContext;
@@ -814,7 +815,72 @@ public final class AstBuilder {
    * (which do not track scopes) can give it its own type, and a binding never clashes with a facet.
    * It is in scope only in its arm's block.
    */
+  /**
+   * {@code if (x? isa ...)}: the value's arms, an {@code err} group of error arms, and {@code
+   * nil)}. Arms are written as in an {@code isa} test ({@code s: Statement)}, {@code _: NotFound)},
+   * or a catch-all {@code e)}).
+   */
+  private Expr toHandle(If_exprContext ctx) {
+    String subjectName = "__if" + (++uniqueCounter);
+    Expr subject = new Expr.VarUse(boundName(ctx.ID().getText()), false);
+    List<Expr.IfArm> arms = new ArrayList<>();
+    for (Handle_armContext handleArm : ctx.handle_arm()) {
+      boolean errors = handleArm.ERR() != null;
+      for (int i = 0; i < handleArm.if_condition().size(); i++) {
+        Expr.IfArm arm =
+            toHandleArm(
+                handleArm.if_condition(i),
+                handleArm.logic_block(i),
+                errors ? Expr.ArmKind.ERROR : Expr.ArmKind.VALUE);
+        if (arm != null) {
+          arms.add(arm);
+        }
+      }
+    }
+    LogicBlock elseBlock = ctx.ELSE() == null ? null : toLogicBlock(ctx.logic_block(0));
+    return new Expr.If(subject, Expr.If.HANDLE, false, arms, elseBlock, subjectName);
+  }
+
+  private Expr.@Nullable IfArm toHandleArm(
+      If_conditionContext condition, Logic_blockContext block, Expr.ArmKind kind) {
+    String variant;
+    String written;
+    if (condition.expr() == null) {
+      written = condition.ID().getText();
+      variant = condition.arm_type().getText();
+    } else if (condition.expr().var_use() != null
+        && condition.expr().var_use().ERRABLE() == null
+        && condition.expr().expr().isEmpty()) {
+      written = condition.expr().var_use().ID().getText();
+      variant = null;
+      if (kind == Expr.ArmKind.VALUE && written.equals("nil")) {
+        return new Expr.IfArm(null, null, null, toLogicBlock(block), Expr.ArmKind.NIL);
+      }
+    } else {
+      diagnostics.error(
+          loc(condition),
+          "An arm of 'if (x? isa ...)' is 's: Statement' (bind), '_: NotFound' (match without"
+              + " binding), 'v' / '_' (a catch-all), or 'nil'");
+      return null;
+    }
+    if ("_".equals(written)) {
+      written = null;
+    }
+    String binding = written == null ? null : uniqueBinding(written);
+    java.util.Map<String, String> scope = new java.util.HashMap<>();
+    if (written != null) {
+      scope.put(written, binding);
+    }
+    bindingScopes.push(scope);
+    LogicBlock body = toLogicBlock(block);
+    bindingScopes.pop();
+    return new Expr.IfArm(null, variant, binding, body, kind);
+  }
+
   private Expr toIf(If_exprContext ctx) {
+    if (ctx.ERRABLE() != null) {
+      return toHandle(ctx);
+    }
     String subjectName = "__if" + (++uniqueCounter);
     List<If_conditionContext> conditions = ctx.if_condition();
     List<Logic_blockContext> blocks = ctx.logic_block();
@@ -859,8 +925,8 @@ public final class AstBuilder {
           variant = first.ID(named ? 1 : 0).getText();
           written = named ? first.ID(0).getText() : null;
         } else if (condition.expr() == null) {
-          written = condition.ID(0).getText();
-          variant = condition.ID(1).getText();
+          written = condition.ID().getText();
+          variant = condition.arm_type().getText();
         } else if (condition.expr().var_use() != null
             && condition.expr().var_use().ERRABLE() == null
             && condition.expr().expr().isEmpty()) {

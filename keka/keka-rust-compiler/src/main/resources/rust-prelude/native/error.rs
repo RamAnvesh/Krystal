@@ -120,19 +120,77 @@ pub fn nil<T>() -> Result<T, VajramError> {
     Err(VajramError::nil())
 }
 
-/// `lang.errors.Overflow`: integer `+`, `sub` or `mul` overflowed.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Overflow;
-impl ErrModel for Overflow {}
+/// The error models the language raises (`lang.errors`). Every generated module imports them, so
+/// an `err` arm can name them.
+pub mod lang_errors {
+    use super::ErrModel;
 
-/// `lang.errors.DivideByZero`: integer `div` or `rem` by zero.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DivideByZero;
-impl ErrModel for DivideByZero {}
+    macro_rules! unit_errors {
+        ($($(#[$doc:meta])* $name:ident),*) => {$(
+            $(#[$doc])*
+            #[derive(Debug, Clone, PartialEq)]
+            pub struct $name;
+            impl ErrModel for $name {}
+        )*};
+    }
 
-/// `lang.errors.Unknown`: delegated work failed with an error that has no error model.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Unknown {
-    pub message: String,
+    unit_errors!(
+        /// Integer `+`, `sub` or `mul` overflowed.
+        Overflow,
+        /// Integer `div` or `rem` by zero.
+        DivideByZero,
+        /// Delegated work did not finish before its deadline.
+        DeadlineExceeded,
+        /// Delegated work could not be started or reached, and may succeed later.
+        Unavailable,
+        /// A quota, rate limit or queue was full.
+        ResourceExhausted,
+        /// A later task waited too long before any worker started it.
+        ScheduleTimeout,
+        /// The worker running a later task stopped reporting progress.
+        HeartbeatTimeout,
+        /// The runtime retried a later task and gave up.
+        RetriesExhausted,
+        /// A later task's stored inputs, state or output exceeded the store's limit.
+        PayloadTooLarge,
+        /// A later task was resumed by code that cannot continue its stored state.
+        VersionMismatch,
+        /// Nonlocal: the program could not allocate memory.
+        OutOfMemory,
+        /// Nonlocal: a thread's stack was exhausted.
+        StackOverflow,
+        /// Nonlocal: the work was cancelled from outside.
+        Cancelled
+    );
+
+    /// Reading a `List` at an index outside it.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct IndexOutOfBounds {
+        pub index: i64,
+        pub size: i64,
+    }
+    impl ErrModel for IndexOutOfBounds {}
+
+    /// Delegated work failed with an error that has no error model.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Unknown {
+        pub message: String,
+    }
+    impl ErrModel for Unknown {}
+
+    /// A later task was stopped from outside.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Terminated {
+        pub reason: String,
+    }
+    impl ErrModel for Terminated {}
+
+    /// Nonlocal: a fault in the runtime itself.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct RuntimeFault {
+        pub message: String,
+    }
+    impl ErrModel for RuntimeFault {}
 }
-impl ErrModel for Unknown {}
+
+pub use lang_errors::{DivideByZero, Overflow, Unknown};

@@ -87,6 +87,9 @@ final class ErrorValidator {
     if (type == null) {
       return; // not known to Keka: the target compiler checks it
     }
+    if (type.name().equals(ExprTypes.ANY_ERROR)) {
+      return; // an error caught by a catch-all, raised again
+    }
     ModelDef model = type.errable() ? null : table.model(type.name());
     if (model == null || !model.isError()) {
       diagnostics.error(

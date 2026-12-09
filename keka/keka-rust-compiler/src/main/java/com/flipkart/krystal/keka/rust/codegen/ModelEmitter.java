@@ -154,7 +154,22 @@ final class ModelEmitter {
     }
     w.closeBlock();
     emitUnionSame(w, union, variants);
-    emitErrModel(w, union);
+    if (union.isError()) {
+      // Failing with an error union's value fails with the variant it holds.
+      w.openBlock("impl From<" + name + "> for crate::keka_rt::VajramError");
+      w.openBlock("fn from(value: " + name + ") -> Self");
+      w.openBlock("match value");
+      for (String variant : variants) {
+        w.line(
+            name
+                + "::"
+                + Naming.rustModelName(variant)
+                + "(v) => crate::keka_rt::VajramError::of(v),");
+      }
+      w.closeBlock();
+      w.closeBlock();
+      w.closeBlock();
+    }
     for (String variant : variants) {
       String rust = Naming.rustModelName(variant);
       w.openBlock("impl From<" + rust + "> for " + name);

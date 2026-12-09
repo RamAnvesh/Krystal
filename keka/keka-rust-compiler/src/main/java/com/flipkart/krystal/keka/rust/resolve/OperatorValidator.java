@@ -65,7 +65,8 @@ final class OperatorValidator {
   private void check(Expr expr, Site site, SourceLocation location) {
     if (expr instanceof Expr.If conditional
         && !conditional.isCondition()
-        && !conditional.isVariantTest()) {
+        && !conditional.isVariantTest()
+        && !conditional.isHandle()) {
       // Each arm compares the subject with its right-hand side.
       for (Expr.IfArm arm : conditional.arms()) {
         check(ExprTypes.comparison(conditional, arm), site, location);

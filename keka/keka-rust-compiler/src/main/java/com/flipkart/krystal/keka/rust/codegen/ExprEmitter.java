@@ -489,9 +489,7 @@ public final class ExprEmitter {
     StringBuilder sb = new StringBuilder("{ ");
     for (Statement statement : block.statements()) {
       if (statement instanceof Statement.Fail thrown) {
-        sb.append("break '__item Err(VajramError::from(")
-            .append(emit(thrown.value()))
-            .append(")); ");
+        sb.append("break '__item Err(").append(emitFailure(thrown.value())).append("); ");
       } else {
         sb.append(emitStatement(statement)).append(' ');
       }
@@ -511,9 +509,116 @@ public final class ExprEmitter {
    * #emitVariantTest}). Comparisons and {@code not is} become an {@code if}/{@code else if} chain
    * over the subject, which is evaluated once. Only the chosen block runs.
    */
+  /**
+   * The {@code VajramError} an {@code err} statement fails with. A new error model's value is
+   * wrapped; a bound error ({@code err e;}, a borrow) is cloned first.
+   */
+  private String emitFailure(Expr value) {
+    if (value instanceof Expr.VarUse) {
+      return "VajramError::from((*" + emit(value) + ").clone())";
+    }
+    return "VajramError::from(" + emit(value) + ")";
+  }
+
+  /**
+   * {@code if (x? isa ...)} becomes a {@code match} on a borrow of the {@code Result}: {@code Ok}
+   * for the value arm, then {@code nil}, then each error arm in order, guarded by a downcast to the
+   * error model it names (any of a union's variants, rebuilt as the union to bind it). An error
+   * catch-all binds the {@code &VajramError}. Without {@code else}, the arms cover the value, the
+   * domain and nil; what is left is a nonlocal error no arm names.
+   */
+  private String emitHandle(
+      Expr.If conditional, @Nullable TypeRef expected, @Nullable String elseBlock) {
+    SymbolTable table = Objects.requireNonNull(symbolTable);
+    StringBuilder sb =
+        new StringBuilder("match &(")
+            .append(emit(Objects.requireNonNull(conditional.subject())))
+            .append(") { ");
+    for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.kind() == Expr.ArmKind.VALUE) {
+        sb.append("Ok(")
+            .append(arm.binding() == null ? "_" : arm.binding())
+            .append(") => ")
+            .append(emitArmBlock(arm.block(), expected))
+            .append(", ");
+        break; // a later value arm can never match
+      }
+    }
+    for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.kind() == Expr.ArmKind.NIL) {
+        sb.append("Err(__e) if __e.is_nil() => ")
+            .append(emitArmBlock(arm.block(), expected))
+            .append(", ");
+      }
+    }
+    for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.kind() != Expr.ArmKind.ERROR) {
+        continue;
+      }
+      String block = emitArmBlock(arm.block(), expected);
+      if (arm.isCatchAll()) {
+        String name = arm.binding() == null ? "__e" : arm.binding();
+        sb.append("Err(")
+            .append(name)
+            .append(") if !")
+            .append(name)
+            .append(".is_nil() => ")
+            .append(block)
+            .append(", ");
+        continue;
+      }
+      ModelDef model = Objects.requireNonNull(table.model(Objects.requireNonNull(arm.variant())));
+      List<String> variants = model.isUnion() ? table.variantsOf(model) : List.of(model.name());
+      String guard =
+          variants.stream()
+              .map(
+                  variant ->
+                      "__e.downcast_ref::<" + Naming.rustModelName(variant) + ">().is_some()")
+              .collect(java.util.stream.Collectors.joining(" || "));
+      sb.append("Err(__e) if ").append(guard).append(" => ");
+      if (arm.binding() == null) {
+        sb.append(block).append(", ");
+        continue;
+      }
+      String bound;
+      if (!model.isUnion()) {
+        bound = "__e.downcast_ref::<" + Naming.rustModelName(model.name()) + ">().unwrap()";
+      } else {
+        String union = Naming.rustModelName(model.name());
+        StringBuilder rebuild = new StringBuilder("&(");
+        for (String variant : variants) {
+          String rust = Naming.rustModelName(variant);
+          rebuild
+              .append("if let Some(__v) = __e.downcast_ref::<")
+              .append(rust)
+              .append(">() { ")
+              .append(union)
+              .append("::from(__v.clone()) } else ");
+        }
+        bound = rebuild.append("{ unreachable!() })").toString();
+      }
+      sb.append("{ let ")
+          .append(arm.binding())
+          .append(" = ")
+          .append(bound)
+          .append("; ")
+          .append(block)
+          .append(" }, ");
+    }
+    if (elseBlock != null) {
+      sb.append("_ => ").append(elseBlock).append(", ");
+    } else {
+      sb.append("Err(__e) => panic!(\"nonlocal error not handled: {}\", __e), ");
+    }
+    return sb.append("}").toString();
+  }
+
   private String emitIf(Expr.If conditional, @Nullable TypeRef expected) {
     String elseBlock =
         conditional.elseBlock() == null ? null : emitArmBlock(conditional.elseBlock(), expected);
+    if (conditional.isHandle()) {
+      return emitHandle(conditional, expected, elseBlock);
+    }
     if (conditional.isCondition()) {
       Expr.IfArm arm = conditional.arms().get(0);
       // Read through `v`, so that a bool facet (a `&bool`) and a computed bool both work.
@@ -694,6 +799,10 @@ public final class ExprEmitter {
       // nested expression) is written as text.
       return "&format!(\"{}\", " + emit(operand) + ")";
     }
+    if (!left && operand instanceof Expr.MemberAccess && isStringValue(operand)) {
+      // A model's string field is an owned `String`: join a borrow of it.
+      return "&(" + emit(operand) + ")";
+    }
     if (!(operand instanceof Expr.VarUse varUse)) {
       return emit(operand);
     }
@@ -719,6 +828,11 @@ public final class ExprEmitter {
    * Whether Keka knows the operand to be a plain number or bool that the input-based lowering below
    * does not already turn into text.
    */
+  private boolean isStringValue(Expr operand) {
+    TypeRef type = types == null ? null : types.typeOf(operand);
+    return type != null && !type.errable() && ExprTypes.isNamed(type, "string");
+  }
+
   private boolean isNonStringValue(Expr operand) {
     if (types == null
         || (operand instanceof Expr.VarUse use && boundaryTypeNames.containsKey(use.name()))) {
@@ -938,7 +1052,7 @@ public final class ExprEmitter {
     for (Statement statement : statements) {
       if (errable && statement instanceof Statement.Fail t) {
         // Fails only this input: the caller wraps the body in a `'__item` labeled block.
-        sb.append("break '__item Err(VajramError::from(").append(emit(t.value())).append("));");
+        sb.append("break '__item Err(").append(emitFailure(t.value())).append(");");
       } else {
         sb.append(emitStatement(statement));
       }
@@ -996,7 +1110,7 @@ public final class ExprEmitter {
     } else if (statement instanceof Statement.Expression e) {
       return emit(e.value()) + ";";
     } else if (statement instanceof Statement.Fail t) {
-      return "return Err(VajramError::from(" + emit(t.value()) + "));";
+      return "return Err(" + emitFailure(t.value()) + ");";
     }
     throw new IllegalStateException("Unhandled statement kind: " + statement.getClass());
   }

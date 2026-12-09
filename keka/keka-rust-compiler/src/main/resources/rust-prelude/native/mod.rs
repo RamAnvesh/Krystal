@@ -6,7 +6,7 @@ mod error;
 mod same;
 
 pub use errable::{Errable, ErrableBatch};
-pub use error::{nil, DivideByZero, ErrModel, ErrValue, Overflow, Unknown, VajramError};
+pub use error::{lang_errors, nil, DivideByZero, ErrModel, ErrValue, Overflow, Unknown, VajramError};
 pub use same::Same;
 
 /// One element of a `Call<_, T>...` fanout: a response paired with the request that produced it.

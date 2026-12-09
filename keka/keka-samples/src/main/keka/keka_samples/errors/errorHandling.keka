@@ -48,6 +48,66 @@ vajram settingOrFail(key: string)
   { setting }
 }
 
+// `if (x? isa ...)` handles an errable value: an arm for the value, an `err { ... }` group of error
+// arms, and `nil)`. Arms are written like declarations, name first. Without `else`, the arms must
+// cover the value, every error of the domain, and nil. Prints "forbidden: secret" for --key secret,
+// and the value otherwise.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=describeSetting -PvajramArgs="--key secret"
+vajram describeSetting(key: string)
+    out string
+    permit callers `outsideProcess public {
+  setting: string? = readSetting(key = key);
+  description: string = if (setting? isa
+    err {
+      f: SettingError.Forbidden) { "forbidden: " + f.key }
+    }
+    s: string) { s }
+    nil) { "none" };
+
+  { description }
+}
+
+// An arm naming an error union takes any of its variants, bound as the union. Prints "forbidden"
+// for --key secret, and "ok" otherwise.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=settingErrorKind -PvajramArgs="--key secret"
+vajram settingErrorKind(key: string)
+    out string
+    permit callers `outsideProcess public {
+  setting: string? = readSetting(key = key);
+  kind: string = if (setting? isa
+    err {
+      e: SettingError) { if (e isa Forbidden) { "forbidden" } else { "other" } }
+    }
+    _: string) { "ok" }
+    nil) { "none" };
+
+  { kind }
+}
+
+// A catch-all error arm, a name with no type, takes every error the arms before it did not, and
+// `err e;` fails with it again: the errors re-raised are part of this vajram's domain. Prints the
+// value, or fails with Forbidden for --key secret.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=settingOrDefault -PvajramArgs="--key theme"
+vajram settingOrDefault(key: string)
+    out string?<SettingError>
+    permit callers `outsideProcess public {
+  setting: string? = readSetting(key = key);
+  value: string = if (setting? isa
+    err {
+      e) { err e; }
+    }
+    s: string) { s }
+    nil) { "default" };
+
+  { value }
+}
+
 // A handled facet receives the error as a value. Prints true for --key secret, false otherwise.
 //
 // Run:

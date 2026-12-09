@@ -96,6 +96,10 @@ public final class ExprTypes {
       return;
     }
     names.put(conditional.subjectName(), subject);
+    if (conditional.isHandle()) {
+      registerHandleBindings(conditional, subject);
+      return;
+    }
     ModelDef union = table == null || subject.errable() ? null : table.model(subject.name());
     if (!conditional.isVariantTest() || union == null || !union.isUnion()) {
       return;
@@ -116,6 +120,31 @@ public final class ExprTypes {
       }
     }
   }
+
+  /**
+   * The bindings of {@code if (x? isa ...)}: a value arm binds the value ({@code T}), an error arm
+   * the error model it names, and an error catch-all any error ({@code err}).
+   */
+  private void registerHandleBindings(Expr.If conditional, TypeRef subject) {
+    for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.binding() == null) {
+        continue;
+      }
+      TypeRef type =
+          switch (arm.kind()) {
+            case VALUE -> arm.isCatchAll() ? plain(subject) : TypeRef.simple(arm.variant());
+            case ERROR -> TypeRef.simple(arm.isCatchAll() ? ANY_ERROR : arm.variant());
+            case NIL -> null;
+          };
+      if (type != null) {
+        names.put(arm.binding(), type);
+        bindings.add(arm.binding());
+      }
+    }
+  }
+
+  /** The type of any error: what an error catch-all binds. */
+  public static final String ANY_ERROR = "err";
 
   private final Set<String> bindings = new java.util.HashSet<>();
 

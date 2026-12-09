@@ -70,8 +70,16 @@ public sealed interface Expr {
 
     public static final String ISA = "isa";
 
+    /** The operator of an {@code if (x? isa ...)} that handles an errable value. */
+    public static final String HANDLE = "isa?";
+
     public boolean isVariantTest() {
       return ISA.equals(operator);
+    }
+
+    /** Whether this {@code if} handles an errable subject: {@code if (x? isa ...)}. */
+    public boolean isHandle() {
+      return HANDLE.equals(operator);
     }
 
     /** Whether there is one arm with a plain bool condition. */
@@ -88,12 +96,31 @@ public sealed interface Expr {
    * condition).
    */
   record IfArm(
-      @Nullable Expr test, @Nullable String variant, @Nullable String binding, LogicBlock block) {
+      @Nullable Expr test,
+      @Nullable String variant,
+      @Nullable String binding,
+      LogicBlock block,
+      ArmKind kind) {
+
+    public IfArm(
+        @Nullable Expr test, @Nullable String variant, @Nullable String binding, LogicBlock block) {
+      this(test, variant, binding, block, ArmKind.VALUE);
+    }
 
     /** An {@code isa} arm with no type: it matches every variant the arms before it did not. */
     public boolean isCatchAll() {
-      return test == null && variant == null;
+      return test == null && variant == null && kind != ArmKind.NIL;
     }
+  }
+
+  /**
+   * What an arm of an {@code if (x? isa ...)} matches: the value, an error (an arm in the {@code
+   * err} group), or {@code nil}. Arms of every other {@code if} match values.
+   */
+  enum ArmKind {
+    VALUE,
+    ERROR,
+    NIL
   }
 
   /**
