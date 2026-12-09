@@ -63,6 +63,15 @@ final class OperatorValidator {
   }
 
   private void check(Expr expr, Site site, SourceLocation location) {
+    if (expr instanceof Expr.If conditional
+        && !conditional.isCondition()
+        && !conditional.isVariantTest()) {
+      // Each arm compares the subject with its right-hand side.
+      for (Expr.IfArm arm : conditional.arms()) {
+        check(ExprTypes.comparison(conditional, arm), site, location);
+      }
+      return;
+    }
     if (expr instanceof Expr.Not not) {
       TypeRef operand = types.typeOf(not.operand());
       if (operand != null && !ExprTypes.isNamed(operand, "bool")) {
@@ -95,6 +104,13 @@ final class OperatorValidator {
     if (binary.operator().equals("+")
         && (ExprTypes.isNamed(left, "string") || ExprTypes.isNamed(right, "string"))) {
       return; // joining text: the other operand is written as text
+    }
+    if (binary.operator().equals("==")
+        && !left.errable()
+        && !right.errable()
+        && (table.convertsToUnion(left.name(), right.name())
+            || table.convertsToUnion(right.name(), left.name()))) {
+      return; // a variant compared with its union
     }
     if (!ExprTypes.sameType(left, right)) {
       diagnostics.error(

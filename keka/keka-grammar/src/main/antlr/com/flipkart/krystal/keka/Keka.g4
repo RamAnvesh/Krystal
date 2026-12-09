@@ -25,7 +25,13 @@ type_def : annotation_def;
 // A value model with `idField fields is an entity (equality and hash use only those fields). Fields
 // are separated by `;` (a trailing `;` is allowed), may carry annotations and a constant default,
 // and may be errable (`T?`: a value, an error or nil).
-model_def: annotation* MODEL ID LPAREN model_field_list? RPAREN;
+// A tagged union (`union) lists its variants in braces instead: `Card;` names an existing model, and
+// `Cash(amount: int64);` or `Unknown();` declares a model inside the union.
+model_def: annotation* MODEL ID (LPAREN model_field_list? RPAREN | LCURLY union_variant_list? RCURLY);
+
+union_variant_list: union_variant (SEMI union_variant)* SEMI?;
+
+union_variant: ID (LPAREN model_field_list? RPAREN)?;
 
 model_field_list: model_field (SEMI model_field)* SEMI?;
 
@@ -58,7 +64,7 @@ annotated_logic_block: annotation*  logic_block;
 
 logic_block: '{' statement* yield_statement? '}';
 
-lambda_block: (var_use (COMMA var_use)* '->' )? annotation* completion_time '{' statement* yield_statement '}';
+lambda_block: (var_use (COMMA var_use)* ARROW )? annotation* completion_time '{' statement* yield_statement '}';
 
 var_use: ID ERRABLE?;
 
@@ -173,7 +179,8 @@ assign_stat: (local_declaration ASSIGN)? expr SEMI;
 local_declaration: ID COLON annotation* type;
 
 // Alternatives are listed from tightest to loosest binding: postfix accessors, then prefix `not`, then
-// `mul div rem`, `+ sub`, the ordering comparisons, `eq`, `and`, `or`. A `not` written before a
+// `mul div rem`, `+ sub`, the ordering comparisons, `is` (a union's variant test, `p is Card`, which may
+// name the variant's value, `p is Card c`, only as an `if` arm's condition), `eq`, `and`, `or`. A `not` written before a
 // comparison operator negates that comparison (`a not eq b` is `not (a eq b)`).
 expr: var_use
     | STRING_LITERAL
@@ -189,18 +196,32 @@ expr: var_use
     | expr op=(MUL | DIV | REM) expr
     | expr op=(PLUS | SUB) expr
     | expr NOT? op=(LT | LE | GT | GE) expr
+    | expr NOT? IS ID ID?
     | expr NOT? op=IS_EQ expr
     | expr op=AND expr
     | expr op=OR expr
     | new_model
+    | if_expr
     | HASH? func_call_in_output_logic
     | NEW HASH? func_call_in_output_logic
     | grouper
     | array_expr
     ;
 
-// Creates a model by naming its fields, e.g. `new Money(amountMinor = 5; currency = usd)`.
-new_model: NEW ID LPAREN model_arg (SEMI model_arg)* SEMI? RPAREN;
+// Creates a model by naming its fields, e.g. `new Money(amountMinor = 5; currency = usd)`. A model
+// declared inside a union is named through it: `new Payment.Cash(amount = 5)`, `new Payment.Unknown()`.
+new_model: NEW ID LPAREN model_arg (SEMI model_arg)* SEMI? RPAREN
+         | NEW ID DOT ID LPAREN (model_arg (SEMI model_arg)* SEMI?)? RPAREN
+         ;
+
+// A conditional: arms of `condition) { block }`, tried in order, then `else { block }` (required
+// unless the arms are an exhaustive `is` test). With one arm, the condition is any bool. With
+// several, the first is `subject op operand` and each later arm gives only a new operand for the same
+// subject and operator: `if (score ge 8) {..} 4) {..} else {..}`, `if (s is Circle c) {..} Rect r) {..}`.
+if_expr: IF LPAREN (if_condition RPAREN logic_block)+ (ELSE logic_block)?;
+
+// `Rect r`: a later arm of an `is` test that binds the variant. Anything else is an expression.
+if_condition: ID ID | expr;
 
 model_arg: ID ASSIGN expr;
 
@@ -221,6 +242,10 @@ param_list : '(' (named_arg (SEMI named_arg)* SEMI? | (expr COMMA)* expr COMMA?)
 named_arg : ID ASSIGN expr ;
 
 NOT : 'not' ;
+IF : 'if' ;
+IS : 'is' ;
+ELSE : 'else' ;
+ARROW : '->' ;
 ASSIGN : '=' ;
 PLUS : '+';
 // `*` marks mutability (`*T x`, and `*x` to lend a mutable borrow); multiplication is `mul`.

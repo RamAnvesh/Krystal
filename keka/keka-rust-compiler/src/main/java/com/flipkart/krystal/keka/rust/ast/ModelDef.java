@@ -7,12 +7,60 @@ import org.jspecify.annotations.Nullable;
  * Grammar rule {@code model_def}. A model with {@code `idField} fields is an <i>entity</i>: its
  * equality and hash use only those fields. A model without any is a <i>value</i>, compared field by
  * field.
+ *
+ * <p>A model written with a braced body is a tagged union: {@code variants} is non-null (and {@code
+ * fields} empty). A model declared inside a union (an <i>inline variant</i>) is registered as a
+ * model of its own, named {@code Union.Variant}.
  */
 public record ModelDef(
     String name,
     List<VajramAnnotation> annotations,
     List<FieldDecl> fields,
+    @Nullable List<Variant> variants,
     SourceLocation location) {
+
+  public ModelDef(
+      String name,
+      List<VajramAnnotation> annotations,
+      List<FieldDecl> fields,
+      SourceLocation location) {
+    this(name, annotations, fields, null, location);
+  }
+
+  /**
+   * One entry of a union's body. {@code fields} is null for a bare name (an existing model), and
+   * the declared fields (possibly none, for {@code Name()}) for a model declared inside the union.
+   */
+  public record Variant(String name, @Nullable List<FieldDecl> fields, SourceLocation location) {
+
+    public boolean isInline() {
+      return fields != null;
+    }
+  }
+
+  /** Marks a model whose body lists variants: a tagged union. */
+  public static final String UNION = "union";
+
+  /** Whether the model is a tagged union: written with a braced body of variants. */
+  public boolean isUnion() {
+    return variants != null;
+  }
+
+  /** Whether the model carries the {@code `union} annotation. */
+  public boolean hasUnionAnnotation() {
+    return VajramAnnotation.has(annotations, UNION);
+  }
+
+  /** The name an inline variant's model is registered under: {@code Union.Variant}. */
+  public static String inlineVariantName(String union, String variant) {
+    return union + "." + variant;
+  }
+
+  /** The name a variant has inside an {@code is} arm: an inline variant's own name. */
+  public static String shortName(String modelName) {
+    int dot = modelName.lastIndexOf('.');
+    return dot < 0 ? modelName : modelName.substring(dot + 1);
+  }
 
   /** The built-in annotation that marks a field as part of an entity's identity. */
   public static final String ID_FIELD = "idField";

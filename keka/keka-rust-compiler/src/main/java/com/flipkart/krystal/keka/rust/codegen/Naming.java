@@ -23,6 +23,14 @@ public final class Naming {
     return sb.toString();
   }
 
+  /**
+   * The Rust name of a model: its own name, or {@code Union_Variant} for a model declared inside a
+   * union ({@code Union.Variant} in Keka).
+   */
+  public static String rustModelName(String modelName) {
+    return modelName.replace('.', '_');
+  }
+
   public static String capitalize(String s) {
     return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
   }

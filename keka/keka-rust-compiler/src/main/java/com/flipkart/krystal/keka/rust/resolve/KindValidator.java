@@ -59,6 +59,9 @@ final class KindValidator {
               + model.name()
               + "' cannot have `idField fields: an object is equal only to itself");
     }
+    if (model.isUnion()) {
+      validateUnionKind(model, object, table, diagnostics);
+    }
     for (ModelDef.FieldDecl field : model.fields()) {
       String where = "field '" + field.name() + "' of model '" + model.name() + "'";
       if (field.type().mutable()) {
@@ -90,6 +93,38 @@ final class KindValidator {
                 + "' in "
                 + where
                 + ", so it must be `MustConsume too");
+      }
+    }
+  }
+
+  /**
+   * A value union holds only value models; an object union may mix both. A union with a
+   * must-consume variant is must-consume.
+   */
+  private static void validateUnionKind(
+      ModelDef union, boolean object, SymbolTable table, Diagnostics diagnostics) {
+    for (String name : table.variantsOf(union)) {
+      ModelDef variant = table.model(name);
+      if (variant == null || table.isInlineVariant(name)) {
+        continue; // inline variants take the union's kind
+      }
+      if (!object && variant.isObject()) {
+        diagnostics.error(
+            union.location(),
+            "Value union '"
+                + union.name()
+                + "' cannot have object model '"
+                + name
+                + "' as a variant: declare the union `obj");
+      }
+      if (variant.isMustConsume() && !union.isMustConsume()) {
+        diagnostics.error(
+            union.location(),
+            "Union '"
+                + union.name()
+                + "' has must-consume variant '"
+                + name
+                + "', so it must be `MustConsume too");
       }
     }
   }

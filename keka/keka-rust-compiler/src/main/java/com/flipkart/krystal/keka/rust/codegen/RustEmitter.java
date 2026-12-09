@@ -69,6 +69,9 @@ public final class RustEmitter {
     walkExprs(
         field.value(),
         expr -> {
+          if (expr instanceof Expr.If conditional && conditionalThrows(conditional)) {
+            found[0] = true; // a `throw` in a block fails the element
+          }
           if (expr instanceof Expr.BinaryOp binary
               && (binary.operator().equals("+")
                   || binary.operator().equals("-")
@@ -100,6 +103,10 @@ public final class RustEmitter {
       call.args().forEach(a -> walkExprs(a, visitor));
     } else if (expr instanceof Expr.NewModel newModel) {
       newModel.arguments().forEach(argument -> walkExprs(argument.value(), visitor));
+    } else if (expr instanceof Expr.If conditional) {
+      conditionalParts(conditional).forEach(part -> walkExprs(part, visitor));
+    } else if (expr instanceof Expr.IsTest test) {
+      walkExprs(test.subject(), visitor);
     }
   }
 
@@ -165,7 +172,9 @@ public final class RustEmitter {
                   .collect(Collectors.joining("::"))
               + "::"
               + Naming.sourceModuleName(other.sourcePath());
-      modelsByModule.computeIfAbsent(module, key -> new ArrayList<>()).add(other.model().name());
+      modelsByModule
+          .computeIfAbsent(module, key -> new ArrayList<>())
+          .add(Naming.rustModelName(other.model().name()));
     }
     modelsByModule.forEach(
         (module, names) -> w.line("use " + module + "::{" + String.join(", ", names) + "};"));
@@ -223,7 +232,8 @@ public final class RustEmitter {
                 symbolTable,
                 arenaFacetNames)
             .withObjectNames(objectNames(vajram))
-            .withTypes(currentTypes);
+            .withTypes(currentTypes)
+            .withOutputType(vajram.outputType());
 
     boolean inputsHaveLifetime = !vajram.inputs().isEmpty();
     emitInputsStruct(w, vajram, typeName, inputsHaveLifetime);
@@ -449,7 +459,7 @@ public final class RustEmitter {
       // `Arena::alloc` (bumpalo) returns `&mut T`, which is never `Clone`; reborrow immutably so
       // the per-input entries can be cloned out (and `Shared`, in the async path) like any other
       // facet.
-      String value = exprs.emit(field.value());
+      String value = exprs.emitAs(field.value(), field.type());
       return collectPerInput(
           refs, local ? value : "&*_arena.alloc(" + value + ")", false, canFailPerElement(field));
     }
@@ -656,10 +666,57 @@ public final class RustEmitter {
       }
     } else if (expr instanceof Expr.NewModel newModel) {
       newModel.arguments().forEach(argument -> collectVarNames(argument.value(), facetNames, out));
+    } else if (expr instanceof Expr.If conditional) {
+      conditionalParts(conditional).forEach(part -> collectVarNames(part, facetNames, out));
+    } else if (expr instanceof Expr.IsTest test) {
+      collectVarNames(test.subject(), facetNames, out);
     } else if (expr instanceof Expr.FuncChain fc) {
       fc.calls().forEach(call -> collectVarNames(call, facetNames, out));
     }
     // VarUse (handled above), StringLiteral, IntLiteral, BoolLiteral, GrouperRef: no children.
+  }
+
+  /** The subject, every arm's test and value, and the else value of a conditional. */
+  private static boolean conditionalThrows(Expr.If conditional) {
+    List<LogicBlock> blocks = new ArrayList<>();
+    conditional.arms().forEach(arm -> blocks.add(arm.block()));
+    if (conditional.elseBlock() != null) {
+      blocks.add(conditional.elseBlock());
+    }
+    return blocks.stream()
+        .anyMatch(block -> block.statements().stream().anyMatch(Statement.Throw.class::isInstance));
+  }
+
+  private static List<Expr> conditionalParts(Expr.If conditional) {
+    List<Expr> parts = new ArrayList<>();
+    if (conditional.subject() != null) {
+      parts.add(conditional.subject());
+    }
+    for (Expr.IfArm arm : conditional.arms()) {
+      if (arm.test() != null) {
+        parts.add(arm.test());
+      }
+      addBlockParts(arm.block(), parts);
+    }
+    if (conditional.elseBlock() != null) {
+      addBlockParts(conditional.elseBlock(), parts);
+    }
+    return parts;
+  }
+
+  private static void addBlockParts(LogicBlock block, List<Expr> parts) {
+    for (Statement statement : block.statements()) {
+      if (statement instanceof Statement.Assign assign) {
+        parts.add(assign.value());
+      } else if (statement instanceof Statement.Expression expression) {
+        parts.add(expression.value());
+      } else if (statement instanceof Statement.Throw thrown) {
+        parts.add(thrown.value());
+      }
+    }
+    if (block.yield() != null) {
+      parts.addAll(block.yield().values());
+    }
   }
 
   private void collectVarNames(Expr.LambdaBody body, Set<String> facetNames, Set<String> out) {
@@ -849,7 +906,7 @@ public final class RustEmitter {
     if (fannedResolver == null) {
       List<String> fieldList = new ArrayList<>();
       for (DepInputResolver resolver : invocation.resolvers()) {
-        fieldList.addAll(fieldAssignments(resolver, exprs, targetArena));
+        fieldList.addAll(fieldAssignments(resolver, invocation.vajramName(), exprs, targetArena));
       }
       String inputs = inputsType + " { " + String.join(", ", fieldList) + " }";
       if (!tainted && !pairing) {
@@ -906,7 +963,7 @@ public final class RustEmitter {
     List<String> otherFields = new ArrayList<>();
     for (DepInputResolver resolver : invocation.resolvers()) {
       if (resolver != fannedResolver) {
-        otherFields.addAll(fieldAssignments(resolver, exprs, targetArena));
+        otherFields.addAll(fieldAssignments(resolver, invocation.vajramName(), exprs, targetArena));
       }
     }
     String restFields = otherFields.isEmpty() ? "" : ", " + String.join(", ", otherFields);
@@ -1193,9 +1250,27 @@ public final class RustEmitter {
   }
 
   private List<String> fieldAssignments(
-      DepInputResolver resolver, ExprEmitter exprs, String targetArena) {
+      DepInputResolver resolver, String calleeName, ExprEmitter exprs, String targetArena) {
     List<String> targets = resolver.targetInputs();
     List<String> values = resolverValueTexts(resolver, exprs);
+    if (resolver instanceof DepInputResolver.Stat stat) {
+      // An input of a union type takes a variant, converted; a conditional gives the input's type.
+      VajramFile callee = symbolTable.lookup(calleeName);
+      List<String> converted = new ArrayList<>(values);
+      for (int i = 0; callee != null && i < Math.min(targets.size(), stat.values().size()); i++) {
+        String target = targets.get(i);
+        TypeRef inputType =
+            callee.vajram().inputs().stream()
+                .filter(input -> input.name().equals(target))
+                .map(InputDecl::type)
+                .findFirst()
+                .orElse(null);
+        if (inputType != null) {
+          converted.set(i, exprs.emitAs(stat.values().get(i), inputType));
+        }
+      }
+      values = converted;
+    }
     List<String> result = new ArrayList<>();
     int n = Math.min(targets.size(), values.size());
     for (int i = 0; i < n; i++) {

@@ -44,6 +44,32 @@ class KekaSamplesTest {
   }
 
   @Test
+  void taggedUnionsAndConditionals() throws Exception {
+    assertThat(runVajram("payByCard", "--number", "4242")).isEqualTo("4242");
+    assertThat(runVajram("cashAmount", "--amount", "7")).isEqualTo("7");
+    assertThat(runVajram("kindsOfTxn", "--amount", "3")).isEqualTo("unknown refund");
+    assertThat(runVajram("rectArea", "--width", "2.0", "--height", "3.0")).isEqualTo("6");
+    assertThat(runVajram("trustLabel", "--score", "9")).isEqualTo("trusted");
+    assertThat(runVajram("trustLabel", "--score", "5")).isEqualTo("known");
+    assertThat(runVajram("trustLabel", "--score", "1")).isEqualTo("new");
+    assertThat(runVajram("isPublic", "--name", "x")).isEqualTo("true");
+    assertThat(runVajram("checkRating", "--rating", "5")).isEqualTo("in range");
+    assertThat(runVajram("notCash", "--number", "1")).isEqualTo("not cash, card");
+  }
+
+  @Test
+  void throwInAnIfFailsTheElement() throws Exception {
+    Process process =
+        new ProcessBuilder("target/debug/keka-samples", "checkRating", "--rating", "11")
+            .directory(GENERATED_RUST.toFile())
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes());
+    assertThat(process.waitFor()).as(output).isNotZero();
+    assertThat(output).contains("rating 11 is out of range");
+  }
+
+  @Test
   void objectsAreEqualOnlyToThemselves() throws Exception {
     assertThat(runVajram("sameSession", "--user", "ram")).isEqualTo("false");
   }

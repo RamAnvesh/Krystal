@@ -20,6 +20,8 @@ import com.flipkart.krystal.keka.KekaParser.Func_callContext;
 import com.flipkart.krystal.keka.KekaParser.Func_call_in_output_logicContext;
 import com.flipkart.krystal.keka.KekaParser.Func_chainContext;
 import com.flipkart.krystal.keka.KekaParser.GrouperContext;
+import com.flipkart.krystal.keka.KekaParser.If_conditionContext;
+import com.flipkart.krystal.keka.KekaParser.If_exprContext;
 import com.flipkart.krystal.keka.KekaParser.Imports_declContext;
 import com.flipkart.krystal.keka.KekaParser.Injection_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Injections_listContext;
@@ -30,6 +32,7 @@ import com.flipkart.krystal.keka.KekaParser.Local_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Logic_blockContext;
 import com.flipkart.krystal.keka.KekaParser.Model_defContext;
 import com.flipkart.krystal.keka.KekaParser.Model_fieldContext;
+import com.flipkart.krystal.keka.KekaParser.Model_field_listContext;
 import com.flipkart.krystal.keka.KekaParser.Non_param_typeContext;
 import com.flipkart.krystal.keka.KekaParser.NowTypeContext;
 import com.flipkart.krystal.keka.KekaParser.Output_blockContext;
@@ -39,6 +42,7 @@ import com.flipkart.krystal.keka.KekaParser.QualifiedNameContext;
 import com.flipkart.krystal.keka.KekaParser.StatementContext;
 import com.flipkart.krystal.keka.KekaParser.Top_level_file_elementContext;
 import com.flipkart.krystal.keka.KekaParser.TypeContext;
+import com.flipkart.krystal.keka.KekaParser.Union_variantContext;
 import com.flipkart.krystal.keka.KekaParser.Vajram_defContext;
 import com.flipkart.krystal.keka.KekaParser.Yield_statementContext;
 import com.flipkart.krystal.keka.rust.ast.Accessor;
@@ -164,14 +168,30 @@ public final class AstBuilder {
   }
 
   private ModelDef toModelDef(Model_defContext ctx) {
-    List<ModelDef.FieldDecl> fields =
-        ctx.model_field_list() == null
-            ? List.of()
-            : ctx.model_field_list().model_field().stream().map(this::toModelField).toList();
+    List<ModelDef.Variant> variants = null;
+    if (ctx.LCURLY() != null) {
+      variants =
+          ctx.union_variant_list() == null
+              ? List.of()
+              : ctx.union_variant_list().union_variant().stream().map(this::toVariant).toList();
+    }
     return new ModelDef(
         ctx.ID().getText(),
         ctx.annotation().stream().map(this::toVajramAnnotation).toList(),
-        fields,
+        toModelFields(ctx.model_field_list()),
+        variants,
+        loc(ctx));
+  }
+
+  private List<ModelDef.FieldDecl> toModelFields(@Nullable Model_field_listContext ctx) {
+    return ctx == null ? List.of() : ctx.model_field().stream().map(this::toModelField).toList();
+  }
+
+  /** A bare name refers to an existing model; a name with a field list declares one. */
+  private ModelDef.Variant toVariant(Union_variantContext ctx) {
+    return new ModelDef.Variant(
+        ctx.ID().getText(),
+        ctx.LPAREN() == null ? null : toModelFields(ctx.model_field_list()),
         loc(ctx));
   }
 
@@ -635,7 +655,8 @@ public final class AstBuilder {
     int childExprs = ctx.expr().size();
     if (childExprs == 0) {
       if (ctx.var_use() != null) {
-        return new Expr.VarUse(ctx.var_use().ID().getText(), ctx.var_use().ERRABLE() != null);
+        return new Expr.VarUse(
+            boundName(ctx.var_use().ID().getText()), ctx.var_use().ERRABLE() != null);
       }
       if (ctx.STRING_LITERAL() != null) {
         return new Expr.StringLiteral(ctx.STRING_LITERAL().getText());
@@ -655,9 +676,17 @@ public final class AstBuilder {
       if (ctx.func_call_in_output_logic() != null) {
         return toCall(ctx.func_call_in_output_logic(), ctx.NEW() != null, ctx.HASH() != null);
       }
+      if (ctx.if_expr() != null) {
+        return toIf(ctx.if_expr());
+      }
       if (ctx.new_model() != null) {
+        var ids = ctx.new_model().ID();
+        String name =
+            ids.size() == 1
+                ? ids.get(0).getText()
+                : ModelDef.inlineVariantName(ids.get(0).getText(), ids.get(1).getText());
         return new Expr.NewModel(
-            ctx.new_model().ID().getText(),
+            name,
             ctx.new_model().model_arg().stream()
                 .map(
                     argument ->
@@ -676,6 +705,13 @@ public final class AstBuilder {
     }
     if (childExprs == 1) {
       Expr target = toExpr(ctx.expr(0));
+      if (ctx.IS() != null) {
+        return new Expr.IsTest(
+            target,
+            ctx.ID(0).getText(),
+            ctx.ID().size() > 1 ? uniqueBinding(ctx.ID(1).getText()) : null,
+            ctx.NOT() != null);
+      }
       if (ctx.LPAREN() != null) {
         return target; // grouping is kept by the tree's shape
       }
@@ -686,11 +722,11 @@ public final class AstBuilder {
         return new Expr.ChainedCall(
             target, toAccessor(ctx.accessor()), toFuncChain(ctx.func_chain()));
       }
-      if (ctx.accessor() != null && ctx.ID() != null) {
-        return new Expr.MemberAccess(target, toAccessor(ctx.accessor()), ctx.ID().getText());
+      if (ctx.accessor() != null && !ctx.ID().isEmpty()) {
+        return new Expr.MemberAccess(target, toAccessor(ctx.accessor()), ctx.ID(0).getText());
       }
-      if (ctx.ID() != null) {
-        return new Expr.MethodRef(target, ctx.ID().getText());
+      if (!ctx.ID().isEmpty()) {
+        return new Expr.MethodRef(target, ctx.ID(0).getText());
       }
       diagnostics.error(loc(ctx), "Unrecognized unary/postfix expression: " + ctx.getText());
       return target;
@@ -701,6 +737,117 @@ public final class AstBuilder {
     Expr binary = new Expr.BinaryOp(left, binaryOperator(ctx.op.getType()), right);
     return ctx.NOT() != null ? new Expr.Not(binary) : binary;
   }
+
+  /** Bindings made by enclosing {@code is} arms: the name written, to its unique name. */
+  private final java.util.Deque<java.util.Map<String, String>> bindingScopes =
+      new java.util.ArrayDeque<>();
+
+  /** Numbers the conditionals and bindings of one file, to give them unique names. */
+  private int uniqueCounter;
+
+  /** The unique name of a binding in scope, or the name itself. */
+  private String boundName(String name) {
+    for (java.util.Map<String, String> scope : bindingScopes) {
+      String unique = scope.get(name);
+      if (unique != null) {
+        return unique;
+      }
+    }
+    return name;
+  }
+
+  /** A name unique within the compilation for a binding: {@code c} becomes {@code c__7}. */
+  private String uniqueBinding(String written) {
+    return written + "__" + (++uniqueCounter);
+  }
+
+  /**
+   * An arm's binding is renamed to a name unique within the compilation, so that later passes
+   * (which do not track scopes) can give it its own type, and a binding never clashes with a facet.
+   * It is in scope only in its arm's block.
+   */
+  private Expr toIf(If_exprContext ctx) {
+    String subjectName = "__if" + (++uniqueCounter);
+    List<If_conditionContext> conditions = ctx.if_condition();
+    List<Logic_blockContext> blocks = ctx.logic_block();
+    LogicBlock elseBlock =
+        blocks.size() > conditions.size() ? toLogicBlock(blocks.get(conditions.size())) : null;
+    ExprContext first = conditions.get(0).expr();
+    if (first == null) {
+      diagnostics.error(
+          loc(conditions.get(0)),
+          "The first arm of an 'if' needs a whole condition, such as 'shape is Circle c'");
+      return new Expr.BoolLiteral(false);
+    }
+    boolean variantTest = first.IS() != null;
+    boolean comparison =
+        !variantTest
+            && first.op != null
+            && first.expr().size() == 2
+            && COMPARISONS.contains(first.op.getType());
+    if (conditions.size() == 1 && !variantTest) {
+      // One arm with a plain bool condition.
+      Expr.IfArm arm = new Expr.IfArm(toExpr(first), null, null, toLogicBlock(blocks.get(0)));
+      return new Expr.If(null, null, false, List.of(arm), elseBlock, subjectName);
+    }
+    if (!variantTest && !comparison) {
+      diagnostics.error(
+          loc(first),
+          "An 'if' with several arms needs a comparison ('eq', 'lt', 'le', 'gt', 'ge' or 'is') as"
+              + " the first condition's top-level operator, whose subject the later arms reuse");
+      return new Expr.BoolLiteral(false);
+    }
+    Expr subject = toExpr(first.expr(0));
+    List<Expr.IfArm> arms = new ArrayList<>();
+    for (int i = 0; i < conditions.size(); i++) {
+      If_conditionContext condition = conditions.get(i);
+      Logic_blockContext block = blocks.get(i);
+      if (variantTest) {
+        String variant;
+        String written;
+        if (i == 0) {
+          variant = first.ID(0).getText();
+          written = first.ID().size() > 1 ? first.ID(1).getText() : null;
+        } else if (condition.expr() == null) {
+          variant = condition.ID(0).getText();
+          written = condition.ID(1).getText();
+        } else if (condition.expr().var_use() != null && condition.expr().expr().isEmpty()) {
+          variant = condition.expr().var_use().ID().getText();
+          written = null;
+        } else {
+          diagnostics.error(
+              loc(condition), "An arm of an 'is' test names a variant, such as 'Rect' or 'Rect r'");
+          continue;
+        }
+        String binding = written == null ? null : uniqueBinding(written);
+        java.util.Map<String, String> scope = new java.util.HashMap<>();
+        if (written != null) {
+          scope.put(written, binding);
+        }
+        bindingScopes.push(scope);
+        LogicBlock body = toLogicBlock(block);
+        bindingScopes.pop();
+        arms.add(new Expr.IfArm(null, variant, binding, body));
+      } else {
+        Expr operand;
+        if (i == 0) {
+          operand = toExpr(first.expr(1));
+        } else if (condition.expr() != null) {
+          operand = toExpr(condition.expr());
+        } else {
+          diagnostics.error(
+              loc(condition), "Only an arm of an 'is' test can bind a name ('Rect r')");
+          continue;
+        }
+        arms.add(new Expr.IfArm(operand, null, null, toLogicBlock(block)));
+      }
+    }
+    String operator = variantTest ? Expr.If.IS : binaryOperator(first.op.getType());
+    return new Expr.If(subject, operator, first.NOT() != null, arms, elseBlock, subjectName);
+  }
+
+  private static final Set<Integer> COMPARISONS =
+      Set.of(KekaLexer.IS_EQ, KekaLexer.LT, KekaLexer.LE, KekaLexer.GT, KekaLexer.GE);
 
   /** A binary operator's AST spelling: the Rust operator it means for built-in types. */
   private static String binaryOperator(int token) {

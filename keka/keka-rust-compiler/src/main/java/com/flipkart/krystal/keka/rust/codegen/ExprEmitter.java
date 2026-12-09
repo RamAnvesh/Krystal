@@ -3,6 +3,7 @@ package com.flipkart.krystal.keka.rust.codegen;
 import com.flipkart.krystal.keka.rust.ast.Accessor;
 import com.flipkart.krystal.keka.rust.ast.Expr;
 import com.flipkart.krystal.keka.rust.ast.InputDecl;
+import com.flipkart.krystal.keka.rust.ast.LogicBlock;
 import com.flipkart.krystal.keka.rust.ast.ModelDef;
 import com.flipkart.krystal.keka.rust.ast.Statement;
 import com.flipkart.krystal.keka.rust.ast.TypeRef;
@@ -103,6 +104,21 @@ public final class ExprEmitter {
     return this;
   }
 
+  /** The vajram's declared output type: what the output block's value is converted to. */
+  private @Nullable TypeRef outputType;
+
+  public ExprEmitter withOutputType(TypeRef outputType) {
+    this.outputType =
+        new TypeRef(
+            outputType.name(),
+            outputType.typeArgs(),
+            outputType.grouperType(),
+            false,
+            false,
+            false);
+    return this;
+  }
+
   /**
    * An operator whose operands Keka knows to be built-in numbers, bools or strings. Operands are
    * read through {@code v::<T, _>} so that values and references mix freely. Integer {@code +},
@@ -116,6 +132,12 @@ public final class ExprEmitter {
     }
     String op = b.operator();
     TypeRef[] operands = types.operandTypes(b);
+    if (op.equals("==") && operands[0] != null && operands[1] != null) {
+      String union = emitUnionEquality(b, operands[0], operands[1]);
+      if (union != null) {
+        return union;
+      }
+    }
     if (operands[0] == null
         || operands[1] == null
         || !ExprTypes.sameType(operands[0], operands[1])) {
@@ -124,6 +146,9 @@ public final class ExprEmitter {
     TypeRef type = operands[0];
     if (type.errable()) {
       return null;
+    }
+    if (op.equals("==") && symbolTable != null && symbolTable.model(type.name()) != null) {
+      return null; // a model: compared below
     }
     boolean comparison =
         op.equals("<") || op.equals("<=") || op.equals(">") || op.equals(">=") || op.equals("==");
@@ -165,6 +190,31 @@ public final class ExprEmitter {
       }
     }
     return left + " " + op + " " + right;
+  }
+
+  /**
+   * A variant compared with its union: the variant side is converted to the union, and both sides
+   * are compared as {@code &Union} (each side may be a value or a reference).
+   */
+  private @Nullable String emitUnionEquality(Expr.BinaryOp b, TypeRef left, TypeRef right) {
+    if (symbolTable == null || left.errable() || right.errable()) {
+      return null;
+    }
+    boolean leftWidens = symbolTable.convertsToUnion(left.name(), right.name());
+    boolean rightWidens = symbolTable.convertsToUnion(right.name(), left.name());
+    if (!leftWidens && !rightWidens) {
+      return null;
+    }
+    TypeRef union = leftWidens ? right : left;
+    String rust = TypeMapper.toRustValueType(plainType(union));
+    String wide = leftWidens ? emit(b.right()) : emit(b.left());
+    Expr narrow = leftWidens ? b.left() : b.right();
+    return "std::borrow::Borrow::<"
+        + rust
+        + ">::borrow(&("
+        + wide
+        + ")) == &"
+        + emitAs(narrow, union);
   }
 
   public ExprEmitter withObjectNames(Set<String> objectNames) {
@@ -261,6 +311,10 @@ public final class ExprEmitter {
       return emitChain(fc, true);
     } else if (expr instanceof Expr.NewModel n) {
       return emitNewModel(n.name(), n.arguments());
+    } else if (expr instanceof Expr.If conditional) {
+      return emitIf(conditional, null);
+    } else if (expr instanceof Expr.IsTest test) {
+      return emitIsTest(test);
     }
     throw new IllegalStateException("Unhandled expr kind: " + expr.getClass());
   }
@@ -273,11 +327,15 @@ public final class ExprEmitter {
     ModelDef model = Objects.requireNonNull(symbolTable).model(name);
     Map<String, Expr> given = new HashMap<>();
     arguments.forEach(argument -> given.put(argument.name(), argument.value()));
-    StringBuilder sb = new StringBuilder(name).append(" { ");
+    StringBuilder sb = new StringBuilder(Naming.rustModelName(name)).append(" { ");
     for (ModelDef.FieldDecl field : Objects.requireNonNull(model).fields()) {
       Expr value = given.get(field.name());
       String rust;
-      if (value != null) {
+      if (value != null && convertsTo(value, field.type())) {
+        rust = emitAs(value, field.type());
+      } else if (value != null && value instanceof Expr.If conditional) {
+        rust = emitIf(conditional, field.type());
+      } else if (value != null) {
         rust = emitModelFieldValue(value, field.type());
       } else if (field.defaultValue() != null) {
         TypeRef plain =
@@ -307,6 +365,9 @@ public final class ExprEmitter {
       if (localFacetNames.contains(v.name())) {
         return name + ".clone()";
       }
+      if (types != null && types.isBinding(v.name())) {
+        return "(*" + name + ").clone()"; // a binding borrows the variant's value
+      }
       if (inputNames.contains(v.name())
           || injectionNames.contains(v.name())
           || arenaFacetNames.contains(v.name())) {
@@ -318,6 +379,222 @@ public final class ExprEmitter {
       return "(" + emit(value) + ").clone()";
     }
     return emit(value);
+  }
+
+  /**
+   * {@code value} where a value of type {@code expected} is wanted. A conditional gives that type
+   * from every arm; a variant, or a smaller union, is converted to the expected union. Anything
+   * else is emitted as usual.
+   */
+  public String emitAs(Expr value, @Nullable TypeRef expected) {
+    if (value instanceof Expr.If conditional) {
+      return emitIf(conditional, expected);
+    }
+    if (expected != null && convertsTo(value, expected)) {
+      return TypeMapper.toRustValueType(plainType(expected))
+          + "::from("
+          + emitModelFieldValue(value, plainType(Objects.requireNonNull(types).typeOf(value)))
+          + ")";
+    }
+    return emit(value);
+  }
+
+  /** Whether a value must be converted to be used as {@code expected}: a variant to its union. */
+  private boolean convertsTo(Expr value, TypeRef expected) {
+    if (types == null || symbolTable == null || expected.errable()) {
+      return false;
+    }
+    TypeRef type = types.typeOf(value);
+    return type != null
+        && !type.errable()
+        && symbolTable.convertsToUnion(type.name(), expected.name());
+  }
+
+  /**
+   * An arm's value, owned, as {@code expected} when that is known: arms are alternatives, so they
+   * must all be the same Rust type, whether they create a value or read one.
+   */
+  private String emitArm(Expr value, @Nullable TypeRef expected) {
+    if (expected != null && (convertsTo(value, expected) || value instanceof Expr.If)) {
+      return emitAs(value, expected);
+    }
+    if (value instanceof Expr.If conditional) {
+      return emitIf(conditional, null);
+    }
+    TypeRef type = expected != null ? expected : types == null ? null : types.typeOf(value);
+    return type == null ? emit(value) : emitModelFieldValue(value, plainType(type));
+  }
+
+  /**
+   * An arm's block: its statements, then its value, owned and as {@code expected} when that is
+   * known. A {@code throw} fails just this element ({@code break '__item}).
+   */
+  private String emitArmBlock(LogicBlock block, @Nullable TypeRef expected) {
+    StringBuilder sb = new StringBuilder("{ ");
+    for (Statement statement : block.statements()) {
+      if (statement instanceof Statement.Throw thrown) {
+        sb.append("break '__item Err(VajramError::from(")
+            .append(emit(thrown.value()))
+            .append(")); ");
+      } else {
+        sb.append(emitStatement(statement)).append(' ');
+      }
+    }
+    Expr value = ExprTypes.yieldOf(block);
+    if (value != null) {
+      sb.append(emitArm(value, expected));
+    } else if (block.yield() != null) {
+      sb.append(emitYieldValue(block.yield()));
+    }
+    return sb.append(" }").toString();
+  }
+
+  /**
+   * A plain condition becomes a Rust {@code if}/{@code else}. An exhaustive or {@code else}-ended
+   * {@code is} test becomes a {@code match} on a borrow of the subject (see {@link
+   * #emitVariantTest}). Comparisons and {@code not is} become an {@code if}/{@code else if} chain
+   * over the subject, which is evaluated once. Only the chosen block runs.
+   */
+  private String emitIf(Expr.If conditional, @Nullable TypeRef expected) {
+    String elseBlock =
+        conditional.elseBlock() == null ? null : emitArmBlock(conditional.elseBlock(), expected);
+    if (conditional.isCondition()) {
+      Expr.IfArm arm = conditional.arms().get(0);
+      // Read through `v`, so that a bool facet (a `&bool`) and a computed bool both work.
+      return "if crate::keka_rt::v::<bool, _>("
+          + emit(Objects.requireNonNull(arm.test()))
+          + ") "
+          + emitArmBlock(arm.block(), expected)
+          + " else "
+          + Objects.requireNonNull(elseBlock);
+    }
+    if (conditional.isVariantTest() && !conditional.negated()) {
+      return emitVariantTest(conditional, expected, elseBlock);
+    }
+    String subject = conditional.subjectName();
+    StringBuilder sb =
+        new StringBuilder("{ let ")
+            .append(subject)
+            .append(" = ")
+            .append(conditional.isVariantTest() ? "&(" : "")
+            .append(emit(Objects.requireNonNull(conditional.subject())))
+            .append(conditional.isVariantTest() ? ")" : "")
+            .append("; ");
+    String keyword = "if ";
+    for (Expr.IfArm arm : conditional.arms()) {
+      String test =
+          conditional.isVariantTest()
+              ? "matches!(" + subject + ", " + variantPattern(conditional, arm.variant()) + ")"
+              : emit(ExprTypes.comparison(conditional, arm));
+      sb.append(keyword)
+          .append(conditional.negated() ? "!" + test : test)
+          .append(" ")
+          .append(emitArmBlock(arm.block(), expected))
+          .append(" ");
+      keyword = "else if ";
+    }
+    return sb.append("else ").append(Objects.requireNonNull(elseBlock)).append(" }").toString();
+  }
+
+  /** The union the subject of an {@code is} test belongs to. */
+  private ModelDef unionOf(Expr subject) {
+    TypeRef type = Objects.requireNonNull(Objects.requireNonNull(types).typeOf(subject));
+    return Objects.requireNonNull(Objects.requireNonNull(symbolTable).model(type.name()));
+  }
+
+  /** The Rust pattern matching a variant (or each variant of a union listed inside). */
+  private String variantPattern(ModelDef union, String written) {
+    SymbolTable table = Objects.requireNonNull(symbolTable);
+    String variant = Objects.requireNonNull(table.resolveArm(union, written));
+    String unionRust = Naming.rustModelName(union.name());
+    return table.variantsMatched(variant).stream()
+        .map(member -> unionRust + "::" + Naming.rustModelName(member) + "(_)")
+        .collect(java.util.stream.Collectors.joining(" | "));
+  }
+
+  private String variantPattern(Expr.If conditional, @Nullable String written) {
+    return variantPattern(
+        unionOf(Objects.requireNonNull(conditional.subject())), Objects.requireNonNull(written));
+  }
+
+  /** {@code subject is Variant} as a bool. */
+  private String emitIsTest(Expr.IsTest test) {
+    String matches =
+        "matches!(&("
+            + emit(test.subject())
+            + "), "
+            + variantPattern(unionOf(test.subject()), test.variant())
+            + ")";
+    return test.negated() ? "!" + matches : matches;
+  }
+
+  /**
+   * A {@code match} on a borrow of the subject: an arm binds a borrow of the variant's value, and
+   * an arm naming a union listed inside matches each of its variants and rebuilds that union's
+   * value (by cloning) to bind it. Without {@code else} the match is exhaustive, as Keka has
+   * checked.
+   */
+  private String emitVariantTest(
+      Expr.If conditional, @Nullable TypeRef expected, @Nullable String elseBlock) {
+    SymbolTable table = Objects.requireNonNull(symbolTable);
+    Expr subjectExpr = Objects.requireNonNull(conditional.subject());
+    ModelDef union = unionOf(subjectExpr);
+    String unionRust = Naming.rustModelName(union.name());
+    String subject = conditional.subjectName();
+    StringBuilder sb = new StringBuilder("match &(").append(emit(subjectExpr)).append(") { ");
+    for (Expr.IfArm arm : conditional.arms()) {
+      String variant =
+          Objects.requireNonNull(table.resolveArm(union, Objects.requireNonNull(arm.variant())));
+      ModelDef model = Objects.requireNonNull(table.model(variant));
+      String block = emitArmBlock(arm.block(), expected);
+      if (!model.isUnion()) {
+        sb.append(unionRust)
+            .append("::")
+            .append(Naming.rustModelName(variant))
+            .append("(")
+            .append(arm.binding() == null ? "_" : arm.binding())
+            .append(") => ")
+            .append(block)
+            .append(", ");
+        continue;
+      }
+      String pattern = variantPattern(union, arm.variant());
+      if (arm.binding() == null) {
+        sb.append(pattern).append(" => ").append(block).append(", ");
+        continue;
+      }
+      // A union listed inside: rebuild its own value from the matched variant, to bind it.
+      String memberRust = Naming.rustModelName(model.name());
+      String rebuild =
+          table.variantsOf(model).stream()
+              .map(
+                  member ->
+                      unionRust
+                          + "::"
+                          + Naming.rustModelName(member)
+                          + "(__v) => "
+                          + memberRust
+                          + "::"
+                          + Naming.rustModelName(member)
+                          + "(__v.clone()),")
+              .collect(java.util.stream.Collectors.joining(" "));
+      sb.append(subject)
+          .append(" @ (")
+          .append(pattern)
+          .append(") => { let ")
+          .append(arm.binding())
+          .append(" = &match ")
+          .append(subject)
+          .append(" { ")
+          .append(rebuild)
+          .append(" _ => unreachable!() }; ")
+          .append(block)
+          .append(" }, ");
+    }
+    if (elseBlock != null) {
+      sb.append("_ => ").append(elseBlock).append(", ");
+    }
+    return sb.append("}").toString();
   }
 
   private static TypeRef plainType(TypeRef type) {
@@ -587,6 +864,11 @@ public final class ExprEmitter {
       } else {
         value = name;
       }
+    } else if (yield.values().size() == 1
+        && outputType != null
+        && (yield.values().get(0) instanceof Expr.If
+            || convertsTo(yield.values().get(0), outputType))) {
+      value = "_arena.alloc(" + emitAs(yield.values().get(0), outputType) + ")";
     } else {
       Expr only = yield.values().size() == 1 ? yield.values().get(0) : null;
       // A model field read is a place behind a reference: clone it into the output arena.
@@ -610,7 +892,11 @@ public final class ExprEmitter {
 
   private String emitStatement(Statement statement) {
     if (statement instanceof Statement.Assign a) {
-      return "let " + identifier(a.decl().name()) + " = " + emit(a.value()) + ";";
+      return "let "
+          + identifier(a.decl().name())
+          + " = "
+          + emitAs(a.value(), a.decl().type())
+          + ";";
     } else if (statement instanceof Statement.Expression e) {
       return emit(e.value()) + ";";
     } else if (statement instanceof Statement.Throw t) {

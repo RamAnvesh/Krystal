@@ -3,6 +3,9 @@
 use crate::keka_rt::{Arena, Call, Errable, ErrableBatch, VajramError};
 use crate::keka_samples::ledger::ledger::{Receipt, Session, Transaction};
 use crate::keka_samples::models::models::{Account, Money};
+use crate::keka_samples::unions::unions::{
+    Card, Payment, Payment_Cash, Payment_Unknown, Shape, Shape_Circle, Shape_Rect, Txn, Txn_Refund, Upi, Visibility, Visibility_Friends, Visibility_Private, Visibility_Public,
+};
 use futures::future::FutureExt;
 use std::rc::Rc;
 

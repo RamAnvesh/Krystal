@@ -220,6 +220,56 @@ fn main() {
                 .expect("outside-process Vajram result");
             println!("{}", _output);
         }
+        "cashAmount" => {
+            for _input in _inputs.keys() {
+                if !["amount"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for cashAmount", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::cash_amount::call(
+                    vec![keka_samples::unions::unions::cash_amount::CashAmountInputs {
+                        amount: _arena.alloc(
+                            _inputs
+                                .get("amount")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input amount was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input amount for cashAmount");
+                                    std::process::exit(2)
+                                })
+                                .parse::<i64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input amount for cashAmount");
+                                    std::process::exit(2)
+                                }),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
         "checkCallPairing" => {
             for _input in _inputs.keys() {
                 if !["path"].contains(&_input.as_str()) {
@@ -395,6 +445,56 @@ fn main() {
                                     std::process::exit(2)
                                 })
                                 .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
+        "checkRating" => {
+            for _input in _inputs.keys() {
+                if !["rating"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for checkRating", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::check_rating::call(
+                    vec![keka_samples::unions::unions::check_rating::CheckRatingInputs {
+                        rating: _arena.alloc(
+                            _inputs
+                                .get("rating")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input rating was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input rating for checkRating");
+                                    std::process::exit(2)
+                                })
+                                .parse::<i64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input rating for checkRating");
+                                    std::process::exit(2)
+                                }),
                         ),
                     }],
                     &_arena,
@@ -803,6 +903,52 @@ fn main() {
             .expect("outside-process Vajram result");
             println!("{}", _output);
         }
+        "isPublic" => {
+            for _input in _inputs.keys() {
+                if !["name"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for isPublic", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::is_public::call(
+                    vec![keka_samples::unions::unions::is_public::IsPublicInputs {
+                        name: _arena.alloc(
+                            _inputs
+                                .get("name")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input name was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input name for isPublic");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
         "isValidConfidence" => {
             for _input in _inputs.keys() {
                 if !["confidence"].contains(&_input.as_str()) {
@@ -840,6 +986,56 @@ fn main() {
             .next()
             .expect("outside-process Vajram result");
             println!("{}", _output);
+        }
+        "kindsOfTxn" => {
+            for _input in _inputs.keys() {
+                if !["amount"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for kindsOfTxn", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::kinds_of_txn::call(
+                    vec![keka_samples::unions::unions::kinds_of_txn::KindsOfTxnInputs {
+                        amount: _arena.alloc(
+                            _inputs
+                                .get("amount")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input amount was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input amount for kindsOfTxn");
+                                    std::process::exit(2)
+                                })
+                                .parse::<i64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input amount for kindsOfTxn");
+                                    std::process::exit(2)
+                                }),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
         }
         "multiHeadFiles" => {
             for _input in _inputs.keys() {
@@ -1060,6 +1256,98 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "notCash" => {
+            for _input in _inputs.keys() {
+                if !["number"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for notCash", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::not_cash::call(
+                    vec![keka_samples::unions::unions::not_cash::NotCashInputs {
+                        number: _arena.alloc(
+                            _inputs
+                                .get("number")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input number was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input number for notCash");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
+        "payByCard" => {
+            for _input in _inputs.keys() {
+                if !["number"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for payByCard", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::pay_by_card::call(
+                    vec![keka_samples::unions::unions::pay_by_card::PayByCardInputs {
+                        number: _arena.alloc(
+                            _inputs
+                                .get("number")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input number was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input number for payByCard");
+                                    std::process::exit(2)
+                                })
+                                .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
         "readAvailable" => {
             for _input in _inputs.keys() {
                 if !["path"].contains(&_input.as_str()) {
@@ -1087,6 +1375,76 @@ fn main() {
                                     std::process::exit(2)
                                 })
                                 .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
+        "rectArea" => {
+            for _input in _inputs.keys() {
+                if !["width", "height"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for rectArea", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::rect_area::call(
+                    vec![keka_samples::unions::unions::rect_area::RectAreaInputs {
+                        width: _arena.alloc(
+                            _inputs
+                                .get("width")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input width was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input width for rectArea");
+                                    std::process::exit(2)
+                                })
+                                .parse::<f64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input width for rectArea");
+                                    std::process::exit(2)
+                                }),
+                        ),
+                        height: _arena.alloc(
+                            _inputs
+                                .get("height")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input height was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input height for rectArea");
+                                    std::process::exit(2)
+                                })
+                                .parse::<f64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input height for rectArea");
+                                    std::process::exit(2)
+                                }),
                         ),
                     }],
                     &_arena,
@@ -1444,6 +1802,56 @@ fn main() {
                                     std::process::exit(2)
                                 })
                                 .to_owned(),
+                        ),
+                    }],
+                    &_arena,
+                    &_app_context,
+                )
+                .await
+                .into_iter()
+                .next()
+                .expect("outside-process Vajram result");
+                let _output = match _output {
+                    Ok(_value) => _value,
+                    Err(_error) => {
+                        eprintln!("error: {}", _error);
+                        std::process::exit(1)
+                    }
+                };
+                println!("{}", _output);
+            });
+        }
+        "trustLabel" => {
+            for _input in _inputs.keys() {
+                if !["score"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for trustLabel", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _local = tokio::task::LocalSet::new();
+            _local.block_on(&_runtime, async {
+                let _output = keka_samples::unions::unions::trust_label::call(
+                    vec![keka_samples::unions::unions::trust_label::TrustLabelInputs {
+                        score: _arena.alloc(
+                            _inputs
+                                .get("score")
+                                .map(|_values| {
+                                    if _values.len() > 1 {
+                                        eprintln!("input score was specified more than once");
+                                        std::process::exit(2)
+                                    }
+                                    &_values[0]
+                                })
+                                .unwrap_or_else(|| {
+                                    eprintln!("missing input score for trustLabel");
+                                    std::process::exit(2)
+                                })
+                                .parse::<i64>()
+                                .unwrap_or_else(|_| {
+                                    eprintln!("invalid numeric input score for trustLabel");
+                                    std::process::exit(2)
+                                }),
                         ),
                     }],
                     &_arena,

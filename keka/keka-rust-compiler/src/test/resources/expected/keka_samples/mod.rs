@@ -6,4 +6,5 @@ pub mod ledger;
 pub mod math;
 pub mod models;
 pub mod products;
+pub mod unions;
 pub mod weather;

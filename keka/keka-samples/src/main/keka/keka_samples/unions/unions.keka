@@ -1,0 +1,151 @@
+package keka_samples.unions;
+
+`val
+model Card(number: string)
+
+`val
+model Upi(vpa: string)
+
+// A tagged union. `Card` and `Upi` are existing models; `Cash` and `Unknown` are declared inside the
+// union, so they are named through it (`Payment.Cash`). A value's tag is the model it is.
+`val `union model Payment {
+  Card;
+  Upi;
+  Cash(amount: int64);
+  Unknown();
+}
+
+// A union listed inside another is flattened: Txn's variants are Card, Upi, Cash, Unknown and Refund.
+`val `union model Txn {
+  Payment;
+  Refund(amount: int64);
+}
+
+`val `union model Shape {
+  Circle(radius: float64);
+  Rect(width: float64; height: float64);
+}
+
+// No enums: a union whose variants have no fields serves as one.
+`val `union model Visibility {
+  Public();
+  Friends();
+  Private();
+}
+
+// An `is` test that covers every variant needs no `else`. Each later arm reuses the subject and the
+// operator of the first: `Upi u)` means `payment is Upi u`.
+vajram describePayment(payment: Payment) out string {
+  {
+    if (payment is
+      Card c) { c.number }
+      Upi u) { u.vpa }
+      Cash) { "cash" }
+      Unknown) { "unknown" }
+  }
+}
+
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=payByCard -PvajramArgs="--number 4242"
+// A Card is used where a Payment is expected, with nothing written. Prints 4242.
+vajram payByCard(number: string)
+    out string~
+    permit callers `outsideProcess public {
+  payment: Payment = new Card(number = number);
+  description: string = describePayment(payment = payment);
+
+  { description }
+}
+
+// An arm binds the variant's value. Prints the amount.
+vajram cashAmount(amount: int64)
+    out int64~
+    permit callers `outsideProcess public {
+  payment: Payment = new Payment.Cash(amount = amount);
+
+  ~{
+    if (payment is Cash c) { c.amount } else { 0 }
+  }
+}
+
+// A Payment is used where a Txn is expected, and an arm can name the flattened union, binding the
+// Payment inside. Prints "unknown refund".
+vajram kindsOfTxn(amount: int64)
+    out string~
+    permit callers `outsideProcess public {
+  payment: Payment = new Payment.Unknown();
+  paid: Txn = payment;
+  refunded: Txn = new Txn.Refund(amount = amount);
+  paidKind: string = if (paid is
+    Payment p) { describePayment(payment = p) }
+    Refund) { "refund" };
+  refundedKind: string = if (refunded is Payment) { "payment" } else { "refund" };
+
+  ~{
+    yield paidKind + " " + refundedKind;
+  }
+}
+
+// Prints the area: 6.0 for a 2 x 3 rectangle.
+vajram rectArea(width: float64, height: float64)
+    out float64~
+    permit callers `outsideProcess public {
+  shape: Shape = new Shape.Rect(width = width; height = height);
+
+  ~{
+    if (shape is
+      Circle c) { c.radius mul c.radius mul 3.14159 }
+      Rect r) { r.width mul r.height }
+  }
+}
+
+// A comparing `if` tries its arms in order and must end with `else`.
+vajram trustLabel(score: int64)
+    out string~
+    permit callers `outsideProcess public {
+  label: string = if (score ge
+    8) { "trusted" }
+    4) { "known" }
+    else { "new" };
+
+  { label }
+}
+
+// A plain condition, and a guard: an `if` whose `throw` fails the element. Prints "in range", or
+// fails for a rating out of range.
+vajram checkRating(rating: int64)
+    out string~
+    permit callers `outsideProcess public {
+  verdict: string = if (rating ge 0 and rating le 10) {
+    "in range"
+  } else {
+    throw "rating " + rating + " is out of range";
+  };
+
+  { verdict }
+}
+
+// `is` and `not is` are ordinary operators: in an `if`, or as a bool. Prints "not cash, card".
+vajram notCash(number: string)
+    out string~
+    permit callers `outsideProcess public {
+  payment: Payment = new Card(number = number);
+  kind: string = if (payment not is Cash) { "not cash" } else { "cash" };
+  isCard: bool = payment is Card;
+  card: string = if (isCard) { "card" } else { "other" };
+
+  ~{
+    yield kind + ", " + card;
+  }
+}
+
+// A variant compared with its union. Prints true.
+vajram isPublic(name: string)
+    out bool~
+    permit callers `outsideProcess public {
+  visibility: Visibility = new Visibility.Public();
+
+  ~{
+    yield visibility eq new Visibility.Public();
+  }
+}

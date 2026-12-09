@@ -6,23 +6,21 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Whether values of a type can be compared for equality ({@code Eq}) and hashed ({@code Hash}).
- * Floats are neither; sets and maps can be compared but not hashed. An entity is always comparable
- * and hashable, since it uses only its {@code `idField} fields (which are validated to be hashable
- * separately).
+ * Whether values of a type (a union: all of its variants) can be compared for equality ({@code Eq})
+ * and hashed ({@code Hash}). Floats are neither; sets and maps can be compared but not hashed. An
+ * entity is always comparable and hashable, since it uses only its {@code `idField} fields (which
+ * are validated to be hashable separately).
  */
 public final class ModelTraits {
 
   private ModelTraits() {}
 
   public static boolean isEq(SymbolTable table, ModelDef model) {
-    return model.isEntity()
-        || model.fields().stream().allMatch(f -> isEq(table, f.type(), new HashSet<>()));
+    return isEq(table, TypeRef.simple(model.name()), new HashSet<>());
   }
 
   public static boolean isHash(SymbolTable table, ModelDef model) {
-    return model.isEntity()
-        || model.fields().stream().allMatch(f -> isHash(table, f.type(), new HashSet<>()));
+    return isHash(table, TypeRef.simple(model.name()), new HashSet<>());
   }
 
   public static boolean isEq(SymbolTable table, TypeRef type) {
@@ -47,7 +45,10 @@ public final class ModelTraits {
         return true;
       }
       boolean result =
-          model.fields().stream().allMatch(field -> isEq(table, field.type(), visiting));
+          model.isUnion()
+              ? table.variantsOf(model).stream()
+                  .allMatch(variant -> isEq(table, TypeRef.simple(variant), visiting))
+              : model.fields().stream().allMatch(field -> isEq(table, field.type(), visiting));
       visiting.remove(name);
       return result;
     }
@@ -68,7 +69,10 @@ public final class ModelTraits {
         return true;
       }
       boolean result =
-          model.fields().stream().allMatch(field -> isHash(table, field.type(), visiting));
+          model.isUnion()
+              ? table.variantsOf(model).stream()
+                  .allMatch(variant -> isHash(table, TypeRef.simple(variant), visiting))
+              : model.fields().stream().allMatch(field -> isHash(table, field.type(), visiting));
       visiting.remove(name);
       return result;
     }

@@ -51,6 +51,19 @@ Operators are checked where Keka knows both operand types (`OperatorValidator`, 
 - Integer `div` and `rem` lower to `keka_rt::div`/`rem`, which return `Result` (errable `T?`), unless the divisor is a non-zero literal.
 - Every binary operator is parenthesized in the output, so the Keka tree's grouping survives Rust's precedence.
 
+## Tagged Unions And Conditionals
+
+A `` `union `` model compiles to a Rust `enum` (`UnionValidator`, `ConditionalValidator`):
+
+- The enum has one variant per concrete variant, with unions listed inside flattened, and each variant holds that model's value: `Payment::Card(Card)`. A model declared inside a union (`Payment.Cash`) is emitted first as a struct named `Payment_Cash`.
+- `impl From<Variant> for Union`, and `impl From<Smaller> for Union` for every union whose variants are all variants of this one. A value used where a union is expected (a field, a local, a model field, a dependency input, the output) is converted with `Union::from(...)`; a read value is cloned first.
+- A value union derives `Clone` and the equality traits all its variants support; an object union derives only `Debug`. A variant compared with its union is converted, and both sides compared as `&Union`.
+- `if (subject is A a) {...} B) {...}` becomes `match &(subject) { ... }`: an arm binds a borrow of the variant's value, and an arm naming a union listed inside matches each of its variants and rebuilds that union's value (by cloning) to bind it. Without `else` the `match` is exhaustive, as Keka has checked.
+- `if (subject op x) {...} y) {...} else {...}` (a comparison, or `not is`) becomes `{ let __ifN = subject; if __ifN op x {...} else if __ifN op y {...} else {...} }`, so the subject is evaluated once and only the chosen block runs. Each comparison is lowered like the operator itself; `not is` uses `!matches!(...)`.
+- `if (condition) {...} else {...}` becomes a Rust `if`, reading the condition through `keka_rt::v::<bool, _>`. `x is A` as an expression becomes `matches!(&(x), U::A(_))`.
+- A `throw` in a block fails the element (`break '__item Err(...)`), so a field holding such an `if` keeps a `Result` per input.
+- A binding is renamed to a name unique in the compilation (`c__3`), so that later passes can type it without tracking scopes.
+
 ## Caller Permissions And Effects
 
 - `permit callers private | package | module | public`, or a list of vajram names. Without a clause a vajram is `package`: callable from its own package only. `private` means its own file, `module` the whole compilation unit. Checked for every dependency and delegate call.

@@ -37,10 +37,12 @@ public final class Resolver {
   public static void validate(
       List<VajramFile> files, SymbolTable table, Diagnostics diagnostics, Target target) {
     AnnotationValidator.validate(files, table, diagnostics);
+    UnionValidator.validate(table, diagnostics);
     ModelValidator.validate(files, table, diagnostics);
     KindValidator.validate(files, table, diagnostics);
     OwnershipValidator.validate(files, table, diagnostics);
     OperatorValidator.validate(files, table, diagnostics);
+    ConditionalValidator.validate(files, table, diagnostics);
     EffectValidator.validate(files, table, diagnostics);
     InlineCallValidator.validate(files, table, diagnostics);
     for (VajramFile file : files) {

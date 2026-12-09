@@ -47,6 +47,25 @@ final class ExprWalker {
     invocation.extraAnnotatedBlocks().forEach(block -> walk(block.block(), visitor));
   }
 
+  /** Every statement of a block, including those of blocks nested in its expressions. */
+  static void walkStatements(LogicBlock block, Consumer<Statement> visitor) {
+    for (Statement statement : block.statements()) {
+      visitor.accept(statement);
+    }
+    walk(
+        block,
+        expr -> {
+          if (expr instanceof Expr.If conditional) {
+            for (Expr.IfArm arm : conditional.arms()) {
+              arm.block().statements().forEach(visitor);
+            }
+            if (conditional.elseBlock() != null) {
+              conditional.elseBlock().statements().forEach(visitor);
+            }
+          }
+        });
+  }
+
   static void walk(LogicBlock block, Consumer<Expr> visitor) {
     walk(block.statements(), block.yield() == null ? List.of() : block.yield().values(), visitor);
   }
@@ -92,6 +111,21 @@ final class ExprWalker {
       }
     } else if (expr instanceof Expr.NewModel newModel) {
       newModel.arguments().forEach(argument -> walk(argument.value(), visitor));
+    } else if (expr instanceof Expr.If conditional) {
+      if (conditional.subject() != null) {
+        walk(conditional.subject(), visitor);
+      }
+      for (Expr.IfArm arm : conditional.arms()) {
+        if (arm.test() != null) {
+          walk(arm.test(), visitor);
+        }
+        walk(arm.block(), visitor);
+      }
+      if (conditional.elseBlock() != null) {
+        walk(conditional.elseBlock(), visitor);
+      }
+    } else if (expr instanceof Expr.IsTest test) {
+      walk(test.subject(), visitor);
     }
   }
 }

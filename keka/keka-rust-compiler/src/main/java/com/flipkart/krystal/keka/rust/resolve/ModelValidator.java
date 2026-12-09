@@ -171,6 +171,18 @@ final class ModelValidator {
           targets.add(field.type().name());
         }
       }
+      if (file.model().isUnion()) {
+        // A union holds one of its variants inline. (Unions listed inside are reported as a union
+        // containing itself by UnionValidator, so only their variants matter here.)
+        for (String variant : UnionValidator.directVariantModels(file.model())) {
+          ModelDef variantModel = table.model(variant);
+          if (variantModel != null && !variantModel.isUnion()) {
+            targets.add(variant);
+          } else if (variantModel != null) {
+            targets.addAll(table.variantsOf(variantModel));
+          }
+        }
+      }
       contains.put(file.model().name(), targets);
     }
     Set<String> done = new HashSet<>();
@@ -222,6 +234,9 @@ final class ModelValidator {
         diagnostics.error(location, "Unknown model '" + newModel.name() + "' in 'new'");
         return;
       }
+      if (rejectUnionConstruction(model, table, location, diagnostics)) {
+        return;
+      }
       Set<String> given = new HashSet<>();
       for (Expr.NewModel.Argument argument : newModel.arguments()) {
         if (model.fields().stream().noneMatch(field -> field.name().equals(argument.name()))) {
@@ -239,6 +254,9 @@ final class ModelValidator {
       if (model == null) {
         return;
       }
+      if (rejectUnionConstruction(model, table, location, diagnostics)) {
+        return;
+      }
       if (!call.args().isEmpty() || call.lambda() != null) {
         diagnostics.error(
             location,
@@ -251,6 +269,26 @@ final class ModelValidator {
       }
       checkRequiredFields(model, Set.of(), location, diagnostics);
     }
+  }
+
+  /** A union is never constructed itself: one of its variants is. */
+  private static boolean rejectUnionConstruction(
+      ModelDef model, SymbolTable table, SourceLocation location, Diagnostics diagnostics) {
+    if (!model.isUnion()) {
+      return false;
+    }
+    String example =
+        table.variantsOf(model).stream()
+            .findFirst()
+            .map(variant -> " (for example 'new " + variant + "(...)')")
+            .orElse("");
+    diagnostics.error(
+        location,
+        "Union '"
+            + model.name()
+            + "' cannot be created with 'new': create one of its variants instead"
+            + example);
+    return true;
   }
 
   private static void checkRequiredFields(

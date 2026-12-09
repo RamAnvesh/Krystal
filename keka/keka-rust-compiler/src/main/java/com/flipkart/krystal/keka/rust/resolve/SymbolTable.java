@@ -42,6 +42,7 @@ public final class SymbolTable {
           ModelDef.VAL, builtIn(ModelDef.VAL, "MODEL"),
           ModelDef.OBJ, builtIn(ModelDef.OBJ, "MODEL"),
           ModelDef.MUST_CONSUME, builtIn(ModelDef.MUST_CONSUME, "MODEL"),
+          ModelDef.UNION, builtIn(ModelDef.UNION, "MODEL"),
           ModelDef.OWN, builtIn(ModelDef.OWN, "INPUT", "FACET"),
           EffectValidator.PURE, builtIn(EffectValidator.PURE, "VAJRAM"),
           EffectValidator.IDEMPOTENT, builtIn(EffectValidator.IDEMPOTENT, "VAJRAM"));
@@ -86,6 +87,9 @@ public final class SymbolTable {
             "Duplicate model name '" + name + "' also defined in " + existing.sourcePath());
       }
     }
+    for (ModelFile file : models) {
+      table.registerInlineVariants(file, diagnostics);
+    }
     for (AnnotationDefFile file : annotationDefs) {
       String name = file.definition().name();
       AnnotationDefFile existing = table.annotationDefsByName.putIfAbsent(name, file);
@@ -114,6 +118,161 @@ public final class SymbolTable {
       }
     }
     return table;
+  }
+
+  /**
+   * A model declared inside a union is a model of its own, named {@code Union.Variant}. It takes
+   * the union's kind annotations.
+   */
+  private void registerInlineVariants(ModelFile file, Diagnostics diagnostics) {
+    ModelDef union = file.model();
+    if (!union.isUnion()) {
+      return;
+    }
+    List<VajramAnnotation> kind =
+        union.annotations().stream()
+            .filter(
+                annotation ->
+                    annotation.name().equals(ModelDef.VAL)
+                        || annotation.name().equals(ModelDef.OBJ)
+                        || annotation.name().equals(ModelDef.MUST_CONSUME))
+            .toList();
+    for (ModelDef.Variant variant : union.variants()) {
+      if (!variant.isInline()) {
+        continue;
+      }
+      String name = ModelDef.inlineVariantName(union.name(), variant.name());
+      ModelDef model = new ModelDef(name, kind, variant.fields(), variant.location());
+      ModelFile synthetic =
+          new ModelFile(
+              file.sourcePath(),
+              file.packageSegments(),
+              file.packageAnnotations(),
+              file.imports(),
+              model);
+      if (modelsByName.putIfAbsent(name, synthetic) != null) {
+        diagnostics.error(
+            variant.location(),
+            "Union '"
+                + union.name()
+                + "' declares variant '"
+                + variant.name()
+                + "' more than once");
+      }
+      inlineVariantNames.add(name);
+    }
+  }
+
+  private final java.util.Set<String> inlineVariantNames = new java.util.HashSet<>();
+
+  /** Whether a model was declared inside a union (and is reached only through it). */
+  public boolean isInlineVariant(String modelName) {
+    return inlineVariantNames.contains(modelName);
+  }
+
+  /**
+   * The models a variant entry of {@code union} stands for: an inline variant's own model, an
+   * existing model, or, for a union, its variants (flattened). Unknown names give nothing.
+   */
+  private String variantModelName(ModelDef union, ModelDef.Variant variant) {
+    return variant.isInline()
+        ? ModelDef.inlineVariantName(union.name(), variant.name())
+        : variant.name();
+  }
+
+  /**
+   * Every concrete variant of a union, with unions listed inside it flattened, in declaration order
+   * and without repeats. Empty for a model that is not a union. A union that contains itself
+   * contributes nothing the second time (the cycle is reported by the validator).
+   */
+  public List<String> variantsOf(ModelDef union) {
+    java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+    collectVariants(union, out, new java.util.HashSet<>());
+    return List.copyOf(out);
+  }
+
+  private void collectVariants(
+      ModelDef union, java.util.Set<String> out, java.util.Set<String> visiting) {
+    if (!union.isUnion() || !visiting.add(union.name())) {
+      return;
+    }
+    for (ModelDef.Variant variant : union.variants()) {
+      String name = variantModelName(union, variant);
+      ModelDef model = model(name);
+      if (model != null && model.isUnion()) {
+        collectVariants(model, out, visiting);
+      } else if (model != null) {
+        out.add(name);
+      }
+    }
+    visiting.remove(union.name());
+  }
+
+  /** The unions listed inside a union, directly or through other unions. */
+  public List<String> memberUnionsOf(ModelDef union) {
+    java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+    collectMemberUnions(union, out, new java.util.HashSet<>());
+    return List.copyOf(out);
+  }
+
+  private void collectMemberUnions(
+      ModelDef union, java.util.Set<String> out, java.util.Set<String> visiting) {
+    if (!union.isUnion() || !visiting.add(union.name())) {
+      return;
+    }
+    for (ModelDef.Variant variant : union.variants()) {
+      ModelDef model = model(variantModelName(union, variant));
+      if (model != null && model.isUnion() && out.add(model.name())) {
+        collectMemberUnions(model, out, visiting);
+      }
+    }
+    visiting.remove(union.name());
+  }
+
+  /**
+   * The model an {@code is} arm names, given the subject's union: a variant by its short name (an
+   * inline variant's own name, an existing model's name), or a union flattened into it. Null when
+   * the union has no such variant.
+   */
+  public @Nullable String resolveArm(ModelDef union, String written) {
+    for (String variant : variantsOf(union)) {
+      if (ModelDef.shortName(variant).equals(written)) {
+        return variant;
+      }
+    }
+    for (String member : memberUnionsOf(union)) {
+      if (ModelDef.shortName(member).equals(written)) {
+        return member;
+      }
+    }
+    return null;
+  }
+
+  /** The concrete variants an arm naming {@code modelName} matches. */
+  public List<String> variantsMatched(String modelName) {
+    ModelDef model = model(modelName);
+    if (model == null) {
+      return List.of();
+    }
+    return model.isUnion() ? variantsOf(model) : List.of(modelName);
+  }
+
+  /**
+   * Whether a value of model {@code from} can be used where the union {@code to} is expected: it is
+   * one of the union's variants, or a union all of whose variants are.
+   */
+  public boolean convertsToUnion(String from, String to) {
+    ModelDef target = model(to);
+    ModelDef source = model(from);
+    if (target == null || source == null || !target.isUnion() || from.equals(to)) {
+      return false;
+    }
+    List<String> variants = variantsOf(target);
+    if (source.isUnion()) {
+      List<String> sourceVariants = variantsOf(source);
+      return !sourceVariants.isEmpty() && variants.containsAll(sourceVariants);
+    }
+    return variants.contains(from);
   }
 
   /** The custom annotation definition with this name, or null if there is none. */

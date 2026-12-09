@@ -69,6 +69,65 @@ public final class ExprTypes {
         }
       }
     }
+    // Outer conditionals are visited before the ones nested in their arms, so a nested subject that
+    // reads an outer binding is typed by then.
+    ExprWalker.walk(vajram, this::registerConditional);
+  }
+
+  /**
+   * A conditional's subject is held under its own name while the arms are tried, and an {@code is}
+   * arm's binding (unique within the file) has the type of the variant it names.
+   */
+  private void registerConditional(Expr expr) {
+    if (!(expr instanceof Expr.If conditional)) {
+      return;
+    }
+    for (Expr.IfArm arm : conditional.arms()) {
+      registerLocals(arm.block());
+    }
+    if (conditional.elseBlock() != null) {
+      registerLocals(conditional.elseBlock());
+    }
+    if (conditional.subject() == null) {
+      return;
+    }
+    TypeRef subject = typeOf(conditional.subject());
+    if (subject == null) {
+      return;
+    }
+    names.put(conditional.subjectName(), subject);
+    ModelDef union = table == null || subject.errable() ? null : table.model(subject.name());
+    if (!conditional.isVariantTest() || union == null || !union.isUnion()) {
+      return;
+    }
+    for (Expr.IfArm arm : conditional.arms()) {
+      String variant = table.resolveArm(union, arm.variant());
+      if (arm.binding() != null && variant != null) {
+        names.put(arm.binding(), TypeRef.simple(variant));
+        bindings.add(arm.binding());
+      }
+    }
+  }
+
+  private final Set<String> bindings = new java.util.HashSet<>();
+
+  /** Locals declared in an arm's block. */
+  private void registerLocals(com.flipkart.krystal.keka.rust.ast.LogicBlock block) {
+    for (Statement statement : block.statements()) {
+      if (statement instanceof Statement.Assign assign) {
+        names.put(assign.decl().name(), assign.decl().type());
+      }
+    }
+  }
+
+  /** Whether a name is an {@code is} arm's binding: a borrow of the variant's value. */
+  public boolean isBinding(String name) {
+    return bindings.contains(name);
+  }
+
+  /** The symbol table, when this vajram is typed against one. */
+  public @Nullable SymbolTable table() {
+    return table;
   }
 
   public List<VajramFile.ImportDecl> imports() {
@@ -145,6 +204,12 @@ public final class ExprTypes {
     if (expr instanceof Expr.NewModel newModel) {
       return TypeRef.simple(newModel.name());
     }
+    if (expr instanceof Expr.If conditional) {
+      return typeOfIf(conditional);
+    }
+    if (expr instanceof Expr.IsTest) {
+      return TypeRef.simple("bool");
+    }
     if (expr instanceof Expr.FuncChain chain && chain.calls().size() == 1) {
       return typeOfBareCall(chain.calls().get(0));
     }
@@ -160,6 +225,59 @@ public final class ExprTypes {
       }
     }
     return null;
+  }
+
+  /** The type every block gives, when Keka knows them all and they agree; otherwise null. */
+  public @Nullable TypeRef typeOfIf(Expr.If conditional) {
+    TypeRef common = null;
+    for (Expr value : armValues(conditional)) {
+      TypeRef type = value == null ? TypeRef.simple("void") : typeOf(value);
+      if (type == null || (common != null && !sameType(common, type))) {
+        return null;
+      }
+      common = type;
+    }
+    return common;
+  }
+
+  /** The comparison an arm of a comparing conditional makes: {@code subject op rhs}. */
+  public static Expr.BinaryOp comparison(Expr.If conditional, Expr.IfArm arm) {
+    return new Expr.BinaryOp(
+        new Expr.VarUse(conditional.subjectName(), false),
+        conditional.operator(),
+        java.util.Objects.requireNonNull(arm.test()));
+  }
+
+  /**
+   * The value every block yields, including the else block's: null for a block that yields nothing.
+   */
+  public static List<@Nullable Expr> armValues(Expr.If conditional) {
+    List<com.flipkart.krystal.keka.rust.ast.LogicBlock> blocks = new java.util.ArrayList<>();
+    conditional.arms().forEach(arm -> blocks.add(arm.block()));
+    if (conditional.elseBlock() != null) {
+      blocks.add(conditional.elseBlock());
+    }
+    List<@Nullable Expr> values = new java.util.ArrayList<>();
+    for (var block : blocks) {
+      if (!fails(block)) {
+        values.add(yieldOf(block));
+      }
+    }
+    return values;
+  }
+
+  /** A block that ends in {@code throw} gives no value, so it agrees with any type. */
+  private static boolean fails(com.flipkart.krystal.keka.rust.ast.LogicBlock block) {
+    return block.yield() == null
+        && !block.statements().isEmpty()
+        && block.statements().get(block.statements().size() - 1) instanceof Statement.Throw;
+  }
+
+  /** The single value a block yields, or null. */
+  public static @Nullable Expr yieldOf(com.flipkart.krystal.keka.rust.ast.LogicBlock block) {
+    return block.yield() != null && block.yield().values().size() == 1
+        ? block.yield().values().get(0)
+        : null;
   }
 
   /**

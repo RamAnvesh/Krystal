@@ -13,6 +13,7 @@ Each `model` becomes a `struct` whose fields own their data:
 | `string`               | `String`                               | A heap buffer from the global allocator      |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `Vec<T>`, `HashSet<T>`, `HashMap<K, V>` | A heap buffer from the global allocator |
 | Another model `M`      | `M`                                    | **Embedded by value** in the parent struct   |
+| A union `U`            | `U` (an `enum`)                        | Embedded by value: the tag and room for the largest variant |
 | `T?`                   | `Result<T, VajramError>`               | Inline (an omitted `T?` field is `nil`, an `Err`) |
 
 ```rust

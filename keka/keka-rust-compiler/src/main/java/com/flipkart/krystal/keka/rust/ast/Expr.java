@@ -50,6 +50,53 @@ public sealed interface Expr {
     public record Argument(String name, Expr value) {}
   }
 
+  /**
+   * {@code if (condition) { block } ... else { block }}: arms are tried in order and the first that
+   * holds runs its block. With {@code subject} null, there is one arm and its {@code test} is any
+   * bool condition. Otherwise every arm tests {@code subject operator operand}: {@code operator} is
+   * {@code "is"} (a variant test) or a comparison's Rust spelling ({@code ==}, {@code <}, ...),
+   * negated when {@code negated}. {@code elseBlock} is null for an exhaustive {@code is} test.
+   * {@code subjectName} is a name unique within the compilation under which the evaluated subject
+   * is held while the arms are tried.
+   */
+  record If(
+      @Nullable Expr subject,
+      @Nullable String operator,
+      boolean negated,
+      List<IfArm> arms,
+      @Nullable LogicBlock elseBlock,
+      String subjectName)
+      implements Expr {
+
+    public static final String IS = "is";
+
+    public boolean isVariantTest() {
+      return IS.equals(operator);
+    }
+
+    /** Whether there is one arm with a plain bool condition. */
+    public boolean isCondition() {
+      return subject == null;
+    }
+  }
+
+  /**
+   * One arm of an {@link If}. For an {@code is} test, {@code variant} names the variant and {@code
+   * binding} (if any) the name its value is bound to in {@code block}, made unique within the
+   * compilation; {@code test} is null. Otherwise {@code test} is the arm's operand (or, for a plain
+   * condition, the whole condition).
+   */
+  record IfArm(
+      @Nullable Expr test, @Nullable String variant, @Nullable String binding, LogicBlock block) {}
+
+  /**
+   * {@code subject is Variant}, or {@code subject not is Variant}, as a bool. {@code binding} is
+   * set only when a name was written ({@code p is Card c}), which is allowed only as an {@code if}
+   * arm's condition (where the arm becomes an {@link IfArm} instead).
+   */
+  record IsTest(Expr subject, String variant, @Nullable String binding, boolean negated)
+      implements Expr {}
+
   /** A reference to a {@code #groupName} facet grouper used as a value. */
   record GrouperRef(String name) implements Expr {}
 

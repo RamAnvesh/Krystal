@@ -91,7 +91,7 @@ A custom annotation is declared with `` `type ``, at the top level of a file bes
 * A use is checked against its definition at every site: unknown or repeated parameters, a missing required parameter, a
   value of the wrong type, and a wrong target are compile errors. Annotations with no definition (such as
   `` `batched ``) are not checked.
-* `` `idField `` is built in (target `FIELD`) and cannot be redefined.
+* `` `idField `` (target `FIELD`) and `` `union `` (target `MODEL`) are built in and cannot be redefined.
 
 ### Declarations
 
@@ -180,6 +180,10 @@ Every model has a **kind**, which says how its values may be used:
     * a mutable borrow is invariant: a callee given `*List<Transaction>` could add a `Transaction#Postgres` to a list
       that holds only `Transaction#InMemory`;
     * moving a container into a declaration of another instantiation converts every element.
+* **Unions.** A type parameter cannot be listed directly as a variant of a [tagged union](#tagged-unions). It may
+  appear only in the fields of an inline variant: `` `union model Either<A, B> { Left(value: A); Right(value: B); } ``.
+  So a generic union has the same variants for every instantiation. See
+  [Decisions to reconsider](#type-parameters-as-union-variants).
 
 #### Must-consume types
 
@@ -299,10 +303,16 @@ for tx in drain(shardTxs) { tx.commit(); }     // syntax undecided
 
 ### Memory model
 
-Keka code runs in a garbage-collected (GC) mode and in a non-GC mode. Non-GC mode is Rust-style: memory is freed
-deterministically, at points defined by the program, without a garbage collector that scans the heap. The same code
-must compile and behave the same in both modes, so the compiler tracks ownership in both. Developers never declare
-lifetimes.
+Keka code runs in a non-GC mode and in a garbage-collected (GC) mode. They differ only in when data is freed:
+
+| Mode   | When data is freed                                                                        | Favors       |
+|--------|-------------------------------------------------------------------------------------------|--------------|
+| Non-GC | Deterministically, at the earliest safe point (see [Freeing](#freeing)), as in Rust      | Determinism  |
+| GC     | At any time at or after the point where non-GC mode would have freed it, as the GC decides | Throughput   |
+
+So the safe point is the same in both modes: non-GC mode frees exactly there, and GC mode may defer, for example to
+free in batches. Neither mode traces the heap to find live data. The same code must compile and behave the same in both modes, so the
+compiler tracks ownership in both. Developers never declare lifetimes.
 
 #### Owned values and storage
 
@@ -363,8 +373,11 @@ Every value exists only after its model's [`start`](#start) has succeeded.
   data that is itself unreachable is freed as well, including data that only refers to itself through a cycle. For
   example, if two nodes refer to each other and both are removed from every collection that holds them, both are
   freed.
-* Freeing happens no later than the completion of the vajram call that made the data unreachable, and in any case
-  before its YCS ends. Freeing is deterministic: it happens at points defined by the program, never at arbitrary times.
+* These rules define the **safe point** at which data may be freed: no later than the completion of the vajram call
+  that made the data unreachable, and in any case before its YCS ends.
+* **Non-GC mode** frees exactly at the safe point. Freeing is deterministic: it happens at points defined by the
+  program, never at arbitrary times. **GC mode** frees at the safe point or at any time after it, as the garbage
+  collector decides (see [Memory model](#memory-model)).
 * Removing data from a container frees it only if no other holder can still reach it.
 
 Freeing memory before a long-lived scope ends, for structures whose contents keep changing, is an open
@@ -452,9 +465,12 @@ never writes a move. (Values of [must-consume](#must-consume-types) types follow
   holds: it closes a socket, rolls back a transaction, or returns a connection to its pool.
 * **Only the runtime calls `start` and `end`.** Calling either from user code is a compile error. `end` receives its
   value as a mutable borrow. After `end` returns, the runtime ends the value's fields, in reverse declaration order.
-* **When `end` runs.** `end` runs when the value is freed: when no holder can reach it any more (see
+* **When `end` runs.** `end` runs at the value's safe point: when no holder can reach it any more (see
   [Freeing](#freeing)). So no code can use a value after its end. For example, removing a socket from a pool does not
   end it while a request still refers to it; it ends when the last holder lets go.
+* **`end` is deterministic in both memory modes.** It runs exactly at the safe point, in GC mode too. Only freeing the
+  value's memory may be deferred in GC mode, so a socket closes, a lock is released and a transaction rolls back at
+  the same point in either mode.
 * A variable or facet holds its value until its block ends, even after its last use, so a value with an `end` is never
   [freed early](#freeing). For example, a lock guard that is never used after it is taken still holds the lock until
   its block ends. To end a value early, create it in a smaller block or a child vajram.
@@ -558,9 +574,86 @@ model Money(amountMinor: int64; currency: string = "USD";)
   fields embed a copy of the entity.
 * `new Model(field = value; ...)` creates an instance. An omitted field takes its default, an omitted `T?` field is
   `nil`, and any other omitted field is a compile error. `new Model()` works when every field has a default.
-* Model names are unique across the compilation and cannot match a vajram name.
-* `import model Name from package;` is accepted; models are visible everywhere by name.
-* Enums are not models yet; they will be added as tagged unions.
+* Model names are scoped to their package: they are unique within it and cannot match a vajram name in it. A model
+  from another package is used through `import model Name from package;`.
+* A model can also be a [tagged union](#tagged-unions) of other models.
+
+### Tagged unions
+
+A tagged union is a model whose every value is exactly one of several models, its *variants*. It is declared with the
+`` `union `` annotation and a body in braces that lists the variants, separated by `;` (a trailing `;` is allowed):
+
+```keka
+`val
+model Card(number: string)
+
+`val
+model Upi(vpa: string)
+
+`val `union
+model Payment {
+  Card;                   // an existing model
+  Upi;
+  Cash(amount: int64);    // a model declared inside the union
+  Unknown();              // declared inside the union, with no fields
+}
+```
+
+There are no enums. A union whose variants have no fields serves as one.
+
+#### Variants
+
+* **A bare name** refers to an existing model, which must be visible where the union is declared. An unknown name is a
+  compile error.
+* **A name followed by a field list** declares a new model inside the union (an *inline variant*), with the same field
+  rules as any model. `()` declares one with no fields.
+* **Inline variants belong to their union.** They are named through it (`Payment.Cash`) and are not visible on their
+  own. Their names are unique within the union, and may repeat names used elsewhere. They take the union's kind.
+* **The tag is the model.** A value's variant is the model it is. So a model can be listed in a union only once, and
+  two variants cannot overlap. An implementation of a variant (`Card#Json`) is that variant.
+* A model can be a variant of several unions.
+* A type parameter cannot be a variant; it may appear only in an inline variant's fields (see
+  [Type parameters](#type-parameters)).
+* `` `union `` is required on a model with a braced body, and not allowed on a model with fields. A union with no
+  variants is a compile error. A union has no fields of its own.
+
+#### Flattening and conversion
+
+* **A union listed as a variant is flattened**: it contributes its own variants. In
+
+  ```keka
+  `val `union
+  model Txn { Payment; Refund(amount: int64); }
+  ```
+
+  `Txn` has the variants `Card`, `Upi`, `Payment.Cash`, `Payment.Unknown` and `Txn.Refund`. A union cannot contain
+  itself, directly or through other unions.
+* **A variant's value can be used wherever its union is expected** (a declaration, an input, a field, an output), with
+  nothing written at the use. So can a value of a union whose variants are all variants of the expected union: a
+  `Payment` can be used as a `Txn`.
+* The conversion moves the value, as storing it in a field does. It never copies it.
+* It does not reach inside containers: a `List<Card>` is not a `List<Payment>`.
+
+#### Kinds, equality and containment
+
+* A union declares `` `val `` or `` `obj `` like any other model (see [Kinds of models](#kinds-of-models)).
+    * A value union may have only value-model variants.
+    * An object union may mix value and object variants. The union's value has identity.
+    * A union with a must-consume variant must itself be `` `MustConsume ``.
+* **Equality.** Two values of a value union are equal when they are the same variant and that variant's values are
+  equal (an entity variant compares by its id fields). An object union compares by identity. A union is hashable when
+  all its variants are.
+* **Containment.** A union cannot contain itself through its variants' plain or errable fields, as for any model. A
+  `List`, `Set` or `Map` breaks the cycle.
+
+#### Using a union
+
+* **Construction.** A variant that is an existing model is constructed as itself: `p: Payment = new Card(number = n)`.
+  An inline variant is constructed through its union: `new Payment.Cash(amount = 5)`, `new Payment.Unknown()`.
+  `new Payment(...)` is a compile error.
+* **Reading.** A union has no fields. A variant's fields are read after testing for it in an
+  [`if`](#conditionals-if) arm that binds it: `if (payment is Card c) { c.number } else { "" }`.
+* An `` `outsideProcess `` vajram may return a union, but cannot take one as an input yet.
 
 ### Vajram inputs
 
@@ -666,14 +759,14 @@ Operators are keywords, except `+`:
 | Kind       | Operators                         | Operands                                                        | Result         |
 |------------|-----------------------------------|-----------------------------------------------------------------|----------------|
 | Arithmetic | `+`, `sub`, `mul`, `div`, `rem`   | Two numbers of the same type. `+` also joins two strings.       | The same type  |
-| Comparison | `eq`, `lt`, `le`, `gt`, `ge`      | `eq`: any comparable type. The others: two numbers or two strings. | `bool`      |
+| Comparison | `eq`, `lt`, `le`, `gt`, `ge`, `is` | `eq`: any comparable type. `is`: a union and one of its variants. The others: two numbers or two strings. | `bool` |
 | Boolean    | `and`, `or`, `not`                | `bool`. `and` and `or` evaluate their right operand only when needed. | `bool`   |
 
 * **`not` negates a comparison.** Written before a comparison operator, `not` negates its result: `5 not eq 6` means
   `not (5 eq 6)`, and `a not lt b` means `not (a lt b)`. There is no separate `neq`. Written before an expression,
   `not` negates a `bool`.
 * **Precedence**, from tightest to loosest: `not` before an expression; `mul`, `div`, `rem`; `+`, `sub`; `lt`, `le`,
-  `gt`, `ge`; `eq`; `and`; `or`. A `not` before a comparison operator binds with that operator.
+  `gt`, `ge`; `is`; `eq`; `and`; `or`. A `not` before a comparison operator binds with that operator.
 * **Division.** On integers, `div` truncates toward zero and `rem` takes the sign of the dividend. On floats, `div` is
   real division.
 * **Literals.** Integers (`42`, `-1`) and floats (`0.5`, `-2.5`, `1e-3`). A leading `-` is part of a literal; there is
@@ -721,6 +814,64 @@ A `now` vajram without `?` cannot fail, but integer arithmetic can:
 
 Since an operator is a call, operator vajrams follow the rules for
 [calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks): they are `now` and have no effect.
+
+### Conditionals (`if`)
+
+`if` is an expression. Each arm is a condition closed by `)` and followed by a block; the value is the block of the
+first arm whose condition holds:
+
+```keka
+status: string = if (isValid) { "ok" } else { "invalid" };
+
+label: string = if (score ge
+  8) { "trusted" }
+  4) { "known" }
+  else { "new" };
+
+area: float64 = if (shape is
+  Circle c) { c.radius mul c.radius mul 3.14 }
+  Rect r) { r.width mul r.height };
+```
+
+* **Form.** `if (` is followed by one or more arms, `condition) { block }`, and then, where required, by
+  `else { block }`. A block is a logic block: statements, then the value it yields.
+* `if`, `is` and `else` are keywords.
+* **One arm.** The condition is any `bool` expression: `if (rating ge 0 and rating le 10) { ... } else { ... }`.
+* **Several arms.** The first condition is `subject op operand`, and each later arm gives only a new operand for the
+  same subject and operator: `4)` above means `score ge 4`. `op` is the condition's top-level operator, which must be
+  `eq`, `lt`, `le`, `gt`, `ge` or `is`, optionally negated with `not`. Anything else at the top level is a compile
+  error: in `if (a and v ge 8) { ... } 4) ...`, the top-level operator is `and`.
+* **Evaluation.** The subject is evaluated once. Arms are tried in order, and an arm's operand is evaluated only when
+  that arm is tried. Only the chosen block runs.
+* **`is` arms.** With `is`, each arm names a variant of the subject's union (see [`is`](#is)), and may bind it:
+  `Circle c) { ... }` makes `c` an immutable borrow of the variant's value, visible only in that arm's block. An arm
+  may name a union that was flattened into the subject's union (`Payment p`); it matches all of that union's variants.
+  Binding a variant with no fields, or binding with `not is`, is a compile error.
+* **`else` is required** unless the `if` is exhaustive, also when the `if`'s value is not used (a guard is written
+  `if (amount lt 0) { throw "negative"; } else { }`). An `if` is exhaustive only when its operator is `is` (not
+  negated) and its arms cover every variant of the subject. Then `else` would never run, so writing it is a compile
+  error, and so is any other arm that can never match (a variant named twice). Adding a variant to a union therefore
+  breaks every exhaustive `if` over it until the new variant is handled.
+* **The end.** An `if` ends after its `else` block, or, when exhaustive, at the first token that cannot start another
+  arm: in practice the `;`, `)`, `}` or `,` that follows it.
+* **Types.** Every block's value has the same type, including `?`. Where the `if` is expected to give a union, a block
+  may give one of its variants (see [Flattening and conversion](#flattening-and-conversion)).
+* **Errable subjects.** The subject cannot be errable (`T?`). Handle the error first.
+* **Failure.** A `throw` in a block fails the element, so the vajram must be errable. A `throw` cannot be in a
+  dependency's resolver (as for integer arithmetic, see [Integer arithmetic in resolvers](#integer-arithmetic-in-resolvers)).
+* **Must-consume values.** `is` only borrows the subject. A binding cannot move a must-consume value out of the
+  union. Every arm must leave each must-consume value in the same state (see [Paths](#paths)).
+* `if` can be used wherever an expression can: in fields, resolvers and `out` blocks.
+
+#### `is`
+
+`is` is a comparison operator that tests which variant a [union](#tagged-unions) holds: `payment is Card` and
+`payment not is Cash` are `bool` expressions.
+
+* The left operand must be a union, and not errable. The right is a variant: an existing model by its name, an inline
+  variant by its short name (`Cash`, not `Payment.Cash`), or a union flattened into the left operand's union.
+* A name for the variant's value (`payment is Card c`) can be written only where it has a block to live in: as the
+  condition of an `if` arm.
 
 ### Effects
 
@@ -1042,6 +1193,66 @@ provider annotation. Example: `` `provider(forScope=<SCOPE>) ``. The common scop
 API design patterns built from the language's features are described in
 [KEKA_DESIGN_PATTERNS.md](KEKA_DESIGN_PATTERNS.md). They are conventions, not language features.
 
+## Decisions to reconsider
+
+Decisions in this section are part of the language today. They were made deliberately, to keep an early version
+simple, and should be revisited once the language is more mature. Each records what was decided, why, what it costs,
+and what would justify changing it.
+
+### Type parameters as union variants
+
+**Decided:** 2026-12-09. **Rule:** a type parameter cannot be listed directly as a variant of a
+[tagged union](#tagged-unions); it may appear only in the fields of an inline variant (see
+[Type parameters](#type-parameters)).
+
+**Context.** Keka's tagged unions are *union types* (as in TypeScript, Scala 3 and Ceylon), not *labelled sums* (as
+in Rust, Swift and Haskell):
+
+|                                     | Union type (Keka)                          | Labelled sum                              |
+|-------------------------------------|--------------------------------------------|-------------------------------------------|
+| A value's tag                       | Its model                                  | A label, separate from the payload's type |
+| A model listed twice                | Not possible                               | Possible (`Primary(Card)`, `Backup(Card)`) |
+| Using a `Card` as a `Payment`       | Implicit                                   | Explicit wrapping                         |
+| A union listed inside a union       | Flattened                                  | Nested                                    |
+| One union used as another           | Allowed when its variants are a subset     | Never                                     |
+
+Union types were chosen for concrete models: no wrapping, flattening, and variants that are real types. Inline
+variants already behave like labels, since each is a distinct type.
+
+**Why the rule.** If a type parameter could be a variant, `` `union model Either<A, B> { A; B; } `` would:
+
+* **Collapse.** `Either<Card, Card>` has one variant, not two, since the tag is the type. Generic code such as
+  `if (e is A a) { ... } B b) { ... }` sends every value to the first arm when `A` and `B` are the same.
+* **Change shape per instantiation.** `Either<Card, Payment>` flattens to `Payment`'s variants. Exhaustiveness and
+  unreachable arms could be checked only for each use, not once for the generic definition, and errors would surface
+  in callers.
+* **Have no fixed layout.** A `public` generic vajram returning such a union would have a different representation per
+  instantiation, which hinders separate compilation, `~~` persistence and remote calls.
+* **Need runtime types.** `x is A` inside generic code works only if every value carries its type at runtime, which
+  ties the language to monomorphization.
+
+With the rule, `Either<A, B> { Left(value: A); Right(value: B); }` has exactly two variants for every instantiation:
+generic unions behave as labelled sums, and concrete unions keep the union-type benefits.
+
+**Cost.** Generic code cannot express an ad hoc union of its type parameters (`A or B` that flattens); it must wrap
+them in inline variants.
+
+**Related decisions, made for the same reasons:**
+
+* Conversion from a variant to its union does not reach inside containers: a `List<Card>` is not a `List<Payment>`.
+  A `Card` and a `Payment` are laid out differently (a `Payment` carries a tag saying which variant it holds), so
+  viewing a list of one as a list of the other needs a converted copy of every element. Keka never copies implicitly.
+  This differs from implementations, where an immutable `List<Order#Json>` can be lent as a `List<Order>` (see
+  [Type parameters](#type-parameters)); that rule meets the same layout problem once implementations have their own
+  representations. [Out-of-line values](#out-of-line-values-p) is the candidate that would lift both: an immutable
+  ``List<`p Card>`` is a ``List<`p Payment>``.
+* Arm types of an `if` are not inferred as a common union: `Card` and `Upi` belong to both `Payment` and `Txn`, so the
+  declared type decides.
+
+**Revisit when:** generics are designed (syntax for type parameters and their kinds), when the compilation strategy for
+generics is fixed (monomorphization, or a uniform representation that carries a runtime type), or when real code needs
+ad hoc unions of type parameters often enough that the wrapping becomes a burden.
+
 ## Candidate feature Specs
 
 Features in this section are **not** part of the language yet. They are designs under consideration, recorded so that
@@ -1114,6 +1325,98 @@ compiler to know which fields each maker sets. Two known approaches:
   callers read without seeing the body.
 * Writing declarations name first ([Declarations](#declarations)) makes this possible without a keyword such as `var`:
   `name = value` declares, `name: Type = value` declares with a type.
+
+### Out-of-line values (`` `p ``)
+
+**Status:** candidate. Would lift the rule that conversion from a variant to its union does not reach inside
+containers (see [Decisions to reconsider](#type-parameters-as-union-variants)), and gives recursive and mixed-size
+data a representation.
+
+`` `p T `` declares that a value of type `T` is stored **out of line**: it is reached through a pointer of the same size
+for every `T`, instead of being embedded where it is declared.
+
+```keka
+`val `union
+model Expr {
+  Num(value: int64);
+  Add(left: `p Expr; right: `p Expr);    // recursion without a List
+}
+
+shapes: List<`p Shape> = ...;             // elements of different sizes, one pointer each
+```
+
+#### Only layout, nothing else
+
+`` `p `` changes how a value is stored, never what the program means. It is independent of the two other properties
+of a declaration:
+
+| Property                    | Decided by                                                     | Changed by `` `p ``? |
+|-----------------------------|----------------------------------------------------------------|----------------------|
+| Owned or borrowed           | The compiler ([Scopes](#scopes), [Freeing](#freeing))          | No                   |
+| Stack, arena or heap        | The compiler                                                   | No                   |
+| Inline or out of line       | The developer: `T` or `` `p T ``                               | Yes                  |
+
+* `` `p T `` has the meaning of `T`: the same kind, equality (`` `p Money `` compares contents, `` `p Socket `` compares
+  identity), mutability and must-consume rules. It adds no identity and no aliasing.
+* Unlike Rust's `Box`, it implies neither the heap nor a unique owner. A `` `p `` field may own its value or point at
+  one owned by an enclosing scope, as the compiler decides for any container.
+* Serialization ignores it: `List<Card>` and ``List<`p Card>`` have the same wire form.
+
+#### Lean and fat pointers
+
+* **Fat (`` `p ``, the default).** A pointer and the concrete type of the value it points to (`Card#Json`), side by side:
+  two words. Values carry no header, so a `` `p `` can point at any value wherever the compiler placed it, including
+  one embedded inline in another value or in a plain `List<Card>`. A value's layout never depends on whether anything
+  points at it.
+* **Lean (`` `p(l) ``, possible later).** One word. The value it points to is stored with a **type header** naming its
+  concrete type, so a lean pointer can point only at storage that has a header; pointing it at an inline value would
+  need an explicit `copy`. It is an optimization for heavily shared data: the header is paid once per value, while a
+  fat pointer repeats the type in every pointer.
+
+  |                                         | Fat (`` `p ``) | Lean (`` `p(l) ``)         |
+  |-----------------------------------------|----------------|----------------------------|
+  | Pointer                                 | 16 bytes       | 8 bytes                    |
+  | Header on the value                     | None           | About 8 bytes, once        |
+  | n values, each pointed at once          | 16n            | 16n                        |
+  | Many pointers to the same value         | Type repeated  | Cheaper                    |
+  | Can point at an inline value            | Yes            | No                         |
+
+* Type tags are global identifiers of concrete types, the same across separately compiled code. A union finds a value's
+  variant from its tag.
+* Freeing needs no header either. Neither memory mode traces the heap (see [Memory model](#memory-model)). Where freeing
+  walks the references a value holds, it takes the value's type from the pointer, and an inline value's from its
+  parent's layout.
+
+#### Subtyping
+
+* An immutable `` `p Card `` is a `` `p Payment `` without any conversion: the pointer is the same, and its type tag
+  says which variant it is. The same holds for implementations: `` `p Order#Json `` is a `` `p Order ``.
+* So an immutable ``List<`p Card>`` is a ``List<`p Payment>``, and ``List<List<`p Card>>`` is a
+  ``List<List<`p Payment>>``.
+* Mutable lists and mutable pointees stay invariant: through a ``*List<`p Payment>`` a callee could add a `Upi` to a
+  list of Cards.
+* A plain `List<Card>` is still not a `List<Payment>`, and becomes a ``List<`p Card>`` only by a pass over its elements.
+
+#### What it enables
+
+* **Free immutable covariance** of containers, for unions and implementations alike.
+* **Mixed sizes in one container:** ``List<`p Order>`` can hold different implementations of `Order`, an open set
+  whose sizes are not known when the list's code is compiled.
+* **Recursive models:** `` `p `` breaks a containment cycle, as a `List` does today.
+* **Unions without padding:** a large variant held as `` `p `` keeps the union small.
+
+#### Costs and open questions
+
+* Following a pointer per element: worse locality than inline storage, and no SIMD over fields. Arena placement keeps
+  elements close, but does not remove the pointer.
+* `T` and `` `p T `` are different types with the same meaning. Rules are needed for converting single values (taking a
+  pointer, reading through one) and containers (an explicit pass).
+* Choosing a layout is a decision made in advance: covariance is free only if the data was declared with `` `p `` from
+  the start.
+* Grammar: annotations would be allowed on type arguments (``List<`p Card>``).
+* Whether a lean pointer's header would also hold a holder count for non-GC [freeing](#freeing).
+* Copying or comparing a fat pointer moves two words, which matters if pointers are ever updated atomically.
+* Type tags reach the wire and `~~` storage, so renaming a model or an implementation changes them.
 
 ### Integer arithmetic in resolvers
 
