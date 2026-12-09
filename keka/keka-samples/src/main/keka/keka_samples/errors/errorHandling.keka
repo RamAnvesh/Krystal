@@ -3,13 +3,13 @@ package keka_samples.errors;
 import vajram readFileAsString from lang.fileSystem;
 import vajram concatStrings from lang.strings;
 
-// Async errable callees: each input of a batch yields its own Result, so one failing input
-// doesn't fail the others.
-vajram succeed(input: string) out string~ {~{
+// `succeed` cannot fail; `failAlways` is errable. Each input of a batch yields its own Result, so
+// one failing input doesn't fail the others.
+vajram succeed(input: string) out string {{
   yield input;
 }}
 
-vajram failAlways(input: string) out string~ {~{
+vajram failAlways(input: string) out string? {{
   throw "boom";
   yield input;
 }}
@@ -24,28 +24,44 @@ vajram readOrFail(path: string) out string~ {
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrors -PvajramArgs="--input x"
 vajram checkErrors(input: string)
-    out bool~
+    out bool
     permit callers `outsideProcess public {
   good: string? = succeed(input = input);
   bad: string? = failAlways(input = input);
 
-  ~{
+  {
     yield good?valuePresent() eq bad?errorPresent();
   }
 }
 
-// Fanout over an errable async callee: each input gets a Vec of per-element Results.
+// Fanout over an errable now callee: each input gets a Vec of per-element Results, and this vajram
+// stays now.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrorsInFanout -PvajramArgs="--input x"
 vajram checkErrorsInFanout(input: string)
-    out bool~
+    out bool
     permit callers `outsideProcess public {
   inputs: string... = [input, input];
   results: Call<_, string?>... = ...failAlways(input =... inputs);
 
-  ~{
+  {
     yield not results.is_empty();
+  }
+}
+
+// A `T?` facet over a callee that cannot fail holds only successes. Prints true.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=checkNoErrorsInFanout -PvajramArgs="--input x"
+vajram checkNoErrorsInFanout(input: string)
+    out bool
+    permit callers `outsideProcess public {
+  inputs: string... = [input, input];
+  results: string?... = ...succeed(input =... inputs);
+
+  {
+    yield results.okCount() eq 2;
   }
 }
 

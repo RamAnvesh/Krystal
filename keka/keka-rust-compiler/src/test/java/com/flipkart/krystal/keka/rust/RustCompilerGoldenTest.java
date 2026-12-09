@@ -527,6 +527,35 @@ class RustCompilerGoldenTest {
     }
   }
 
+  /** A fanout completes when its callee does: fanning out over a now vajram stays now. */
+  @Test
+  void fanoutCompletesWithItsCallee(@TempDir Path tempDir) throws IOException {
+    String[][] cases = {
+      {"bool", "string", "true"},
+      {"bool", "string?", "true"},
+      {"bool", "string~", "false"},
+      {"bool~", "string~", "true"},
+    };
+    for (int i = 0; i < cases.length; i++) {
+      Path source = Files.createDirectories(tempDir.resolve("src" + i));
+      String resultType = cases[i][1].replace("~", "?");
+      Files.writeString(
+          source.resolve("v.keka"),
+          "package dep;\nvajram leaf(x: string) out "
+              + cases[i][1]
+              + " { "
+              + (cases[i][1].endsWith("~") ? "~ " : "")
+              + "{ x } }\nvajram caller() out "
+              + cases[i][0]
+              + " { xs: string... = [\"a\", \"b\"]; vs: "
+              + resultType
+              + "... = ...leaf(x =... xs); { not vs.is_empty() } }\n");
+      assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + i)))
+          .as(String.join(" <- ", cases[i]))
+          .isEqualTo(Boolean.parseBoolean(cases[i][2]));
+    }
+  }
+
   @Test
   void rejectsScalarFanoutFieldsAndMismatchedDependencyCardinality(@TempDir Path tempDir)
       throws IOException {

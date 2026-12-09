@@ -155,11 +155,11 @@ public final class SymbolTable {
 
   /**
    * A Vajram's completion is authoritatively its own declared output type: {@code out T} is {@link
-   * Completion#NOW}, {@code out T~} and plain {@code out T} are {@link Completion#SOON}, {@code out
-   * T~~} is {@link Completion#LATER}. It is deliberately *not* inferred from the Vajram's body - a
-   * caller deciding whether to {@code .await} a dependency needs a simple, non-recursive answer,
-   * and Keka never blocks a thread to reconcile an actually-async body with a sync-declared
-   * signature. {@link #inferredCompletion} validates the body actually honors this contract.
+   * Completion#NOW}, {@code out T~} is {@link Completion#SOON}, {@code out T~~} is {@link
+   * Completion#LATER}. It is deliberately *not* inferred from the Vajram's body - a caller deciding
+   * whether to {@code .await} a dependency needs a simple, non-recursive answer, and Keka never
+   * blocks a thread to reconcile an actually-async body with a sync-declared signature. {@link
+   * #inferredCompletion} validates the body actually honors this contract.
    */
   public Completion completionOf(VajramFile file) {
     TypeRef output = file.vajram().outputType();
@@ -216,16 +216,12 @@ public final class SymbolTable {
 
   private Completion completionOfInvocation(VajramFile caller, DependencyInvocation invocation) {
     VajramFile callee = lookup(invocation.vajramName());
-    Completion completion;
     if (callee != null) {
-      completion = completionOf(callee);
-    } else {
-      completion =
-          SystemVajram.lookup(invocation.vajramName(), caller.imports())
-              .map(SystemVajram::completion)
-              .orElse(Completion.NOW);
+      return completionOf(callee);
     }
-    return invocation.fanout() ? max(completion, Completion.SOON) : completion;
+    return SystemVajram.lookup(invocation.vajramName(), caller.imports())
+        .map(SystemVajram::completion)
+        .orElse(Completion.NOW);
   }
 
   private static Completion max(Completion first, Completion second) {

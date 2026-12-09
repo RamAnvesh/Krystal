@@ -29,68 +29,63 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let _local = tokio::task::LocalSet::new();
-            _local.block_on(&_runtime, async {
-                let _output = keka_samples::calculator::formulas::a2_sq_plus_b2_sq::call(
-                    vec![keka_samples::calculator::formulas::a2_sq_plus_b2_sq::A2SqPlusB2SqInputs {
-                        a: _arena.alloc(
-                            _inputs
-                                .get("a")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input a was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input a for a2SqPlusB2Sq");
+            let _output = keka_samples::calculator::formulas::a2_sq_plus_b2_sq::call(
+                vec![keka_samples::calculator::formulas::a2_sq_plus_b2_sq::A2SqPlusB2SqInputs {
+                    a: _arena.alloc(
+                        _inputs
+                            .get("a")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input a was specified more than once");
                                     std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input a for a2SqPlusB2Sq");
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input a for a2SqPlusB2Sq");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input a for a2SqPlusB2Sq");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    b: _arena.alloc(
+                        _inputs
+                            .get("b")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input b was specified more than once");
                                     std::process::exit(2)
-                                }),
-                        ),
-                        b: _arena.alloc(
-                            _inputs
-                                .get("b")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input b was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input b for a2SqPlusB2Sq");
-                                    std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input b for a2SqPlusB2Sq");
-                                    std::process::exit(2)
-                                }),
-                        ),
-                    }],
-                    &_arena,
-                    &_app_context,
-                )
-                .await
-                .into_iter()
-                .next()
-                .expect("outside-process Vajram result");
-                let _output = match _output {
-                    Ok(_value) => _value,
-                    Err(_error) => {
-                        eprintln!("error: {}", _error);
-                        std::process::exit(1)
-                    }
-                };
-                println!("{}", _output);
-            });
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input b for a2SqPlusB2Sq");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input b for a2SqPlusB2Sq");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
         }
         "activeWeatherAlerts" => {
             for _input in _inputs.keys() {
@@ -154,68 +149,63 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let _local = tokio::task::LocalSet::new();
-            _local.block_on(&_runtime, async {
-                let _output = keka_samples::calculator::basic_math_ops::add::call(
-                    vec![keka_samples::calculator::basic_math_ops::add::AddInputs {
-                        a: _arena.alloc(
-                            _inputs
-                                .get("a")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input a was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input a for add");
+            let _output = keka_samples::calculator::basic_math_ops::add::call(
+                vec![keka_samples::calculator::basic_math_ops::add::AddInputs {
+                    a: _arena.alloc(
+                        _inputs
+                            .get("a")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input a was specified more than once");
                                     std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input a for add");
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input a for add");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input a for add");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    b: _arena.alloc(
+                        _inputs
+                            .get("b")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input b was specified more than once");
                                     std::process::exit(2)
-                                }),
-                        ),
-                        b: _arena.alloc(
-                            _inputs
-                                .get("b")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input b was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input b for add");
-                                    std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input b for add");
-                                    std::process::exit(2)
-                                }),
-                        ),
-                    }],
-                    &_arena,
-                    &_app_context,
-                )
-                .await
-                .into_iter()
-                .next()
-                .expect("outside-process Vajram result");
-                let _output = match _output {
-                    Ok(_value) => _value,
-                    Err(_error) => {
-                        eprintln!("error: {}", _error);
-                        std::process::exit(1)
-                    }
-                };
-                println!("{}", _output);
-            });
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input b for add");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input b for add");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
         }
         "brierScore" => {
             for _input in _inputs.keys() {
@@ -283,44 +273,32 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let _local = tokio::task::LocalSet::new();
-            _local.block_on(&_runtime, async {
-                let _output = keka_samples::errors::error_handling::check_errors::call(
-                    vec![keka_samples::errors::error_handling::check_errors::CheckErrorsInputs {
-                        input: _arena.alloc(
-                            _inputs
-                                .get("input")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input input was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input input for checkErrors");
+            let _output = keka_samples::errors::error_handling::check_errors::call(
+                vec![keka_samples::errors::error_handling::check_errors::CheckErrorsInputs {
+                    input: _arena.alloc(
+                        _inputs
+                            .get("input")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input input was specified more than once");
                                     std::process::exit(2)
-                                })
-                                .to_owned(),
-                        ),
-                    }],
-                    &_arena,
-                    &_app_context,
-                )
-                .await
-                .into_iter()
-                .next()
-                .expect("outside-process Vajram result");
-                let _output = match _output {
-                    Ok(_value) => _value,
-                    Err(_error) => {
-                        eprintln!("error: {}", _error);
-                        std::process::exit(1)
-                    }
-                };
-                println!("{}", _output);
-            });
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input input for checkErrors");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
         }
         "checkErrorsInFanout" => {
             for _input in _inputs.keys() {
@@ -329,44 +307,66 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let _local = tokio::task::LocalSet::new();
-            _local.block_on(&_runtime, async {
-                let _output = keka_samples::errors::error_handling::check_errors_in_fanout::call(
-                    vec![keka_samples::errors::error_handling::check_errors_in_fanout::CheckErrorsInFanoutInputs {
-                        input: _arena.alloc(
-                            _inputs
-                                .get("input")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input input was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input input for checkErrorsInFanout");
+            let _output = keka_samples::errors::error_handling::check_errors_in_fanout::call(
+                vec![keka_samples::errors::error_handling::check_errors_in_fanout::CheckErrorsInFanoutInputs {
+                    input: _arena.alloc(
+                        _inputs
+                            .get("input")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input input was specified more than once");
                                     std::process::exit(2)
-                                })
-                                .to_owned(),
-                        ),
-                    }],
-                    &_arena,
-                    &_app_context,
-                )
-                .await
-                .into_iter()
-                .next()
-                .expect("outside-process Vajram result");
-                let _output = match _output {
-                    Ok(_value) => _value,
-                    Err(_error) => {
-                        eprintln!("error: {}", _error);
-                        std::process::exit(1)
-                    }
-                };
-                println!("{}", _output);
-            });
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input input for checkErrorsInFanout");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
+        }
+        "checkNoErrorsInFanout" => {
+            for _input in _inputs.keys() {
+                if !["input"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for checkNoErrorsInFanout", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::check_no_errors_in_fanout::call(
+                vec![keka_samples::errors::error_handling::check_no_errors_in_fanout::CheckNoErrorsInFanoutInputs {
+                    input: _arena.alloc(
+                        _inputs
+                            .get("input")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input input was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input input for checkNoErrorsInFanout");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            println!("{}", _output);
         }
         "checkPartialFailure" => {
             for _input in _inputs.keys() {
@@ -910,68 +910,63 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-            let _runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let _local = tokio::task::LocalSet::new();
-            _local.block_on(&_runtime, async {
-                let _output = keka_samples::calculator::basic_math_ops::multiply::call(
-                    vec![keka_samples::calculator::basic_math_ops::multiply::MultiplyInputs {
-                        a: _arena.alloc(
-                            _inputs
-                                .get("a")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input a was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input a for multiply");
+            let _output = keka_samples::calculator::basic_math_ops::multiply::call(
+                vec![keka_samples::calculator::basic_math_ops::multiply::MultiplyInputs {
+                    a: _arena.alloc(
+                        _inputs
+                            .get("a")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input a was specified more than once");
                                     std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input a for multiply");
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input a for multiply");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input a for multiply");
+                                std::process::exit(2)
+                            }),
+                    ),
+                    b: _arena.alloc(
+                        _inputs
+                            .get("b")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input b was specified more than once");
                                     std::process::exit(2)
-                                }),
-                        ),
-                        b: _arena.alloc(
-                            _inputs
-                                .get("b")
-                                .map(|_values| {
-                                    if _values.len() > 1 {
-                                        eprintln!("input b was specified more than once");
-                                        std::process::exit(2)
-                                    }
-                                    &_values[0]
-                                })
-                                .unwrap_or_else(|| {
-                                    eprintln!("missing input b for multiply");
-                                    std::process::exit(2)
-                                })
-                                .parse::<i32>()
-                                .unwrap_or_else(|_| {
-                                    eprintln!("invalid numeric input b for multiply");
-                                    std::process::exit(2)
-                                }),
-                        ),
-                    }],
-                    &_arena,
-                    &_app_context,
-                )
-                .await
-                .into_iter()
-                .next()
-                .expect("outside-process Vajram result");
-                let _output = match _output {
-                    Ok(_value) => _value,
-                    Err(_error) => {
-                        eprintln!("error: {}", _error);
-                        std::process::exit(1)
-                    }
-                };
-                println!("{}", _output);
-            });
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input b for multiply");
+                                std::process::exit(2)
+                            })
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| {
+                                eprintln!("invalid numeric input b for multiply");
+                                std::process::exit(2)
+                            }),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
         }
         "nicknameIsNil" => {
             for _input in _inputs.keys() {

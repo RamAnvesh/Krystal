@@ -14,19 +14,12 @@ pub mod succeed {
         pub input: &'i String,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
-        _inputs: Vec<SucceedInputs<'i>>,
-        _arena: &'a Arena,
-        _context: &crate::keka_rt::AppContext<I>,
-    ) -> Vec<Result<&'a String, VajramError>> {
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<SucceedInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a String> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
-        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        let mut __out: Vec<&'a String> = Vec::with_capacity(__n);
         for __i in 0..__n {
-            __out.push('__item: {
-                let _inputs = &_inputs[__i];
-                Ok(_arena.alloc((*_inputs.input).clone()))
-            });
+            let _inputs = &_inputs[__i];
+            __out.push({ _arena.alloc((*_inputs.input).clone()) });
         }
         __out
     }
@@ -40,13 +33,12 @@ pub mod fail_always {
         pub input: &'i String,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
         _inputs: Vec<FailAlwaysInputs<'i>>,
         _arena: &'a Arena,
         _context: &crate::keka_rt::AppContext<I>,
     ) -> Vec<Result<&'a String, VajramError>> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
         let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
         for __i in 0..__n {
             __out.push('__item: {
@@ -96,60 +88,41 @@ pub mod check_errors {
         pub input: &'i String,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
-        _inputs: Vec<CheckErrorsInputs<'i>>,
-        _arena: &'a Arena,
-        _context: &crate::keka_rt::AppContext<I>,
-    ) -> Vec<Result<&'a bool, VajramError>> {
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<CheckErrorsInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
-        let _good_fut = async move {
-            Rc::new(
-                crate::keka_samples::errors::error_handling::succeed::call(
-                    {
-                        let mut __v = Vec::with_capacity(__n);
-                        for __i in 0..__n {
-                            let _inputs = &_inputs[__i];
-                            __v.push(crate::keka_samples::errors::error_handling::succeed::SucceedInputs { input: _inputs.input });
-                        }
-                        __v
-                    },
-                    _arena,
-                    _context,
-                )
-                .await,
-            )
-        }
-        .boxed_local()
-        .shared();
-        let _bad_fut = async move {
-            Rc::new(
-                crate::keka_samples::errors::error_handling::fail_always::call(
-                    {
-                        let mut __v = Vec::with_capacity(__n);
-                        for __i in 0..__n {
-                            let _inputs = &_inputs[__i];
-                            __v.push(crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs { input: _inputs.input });
-                        }
-                        __v
-                    },
-                    _arena,
-                    _context,
-                )
-                .await,
-            )
-        }
-        .boxed_local()
-        .shared();
-        let (good, bad) = futures::join!(_good_fut.clone(), _bad_fut.clone());
-        let mut __out: Vec<Result<&'a bool, VajramError>> = Vec::with_capacity(__n);
+        let good = (crate::keka_samples::errors::error_handling::succeed::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::succeed::SucceedInputs { input: _inputs.input });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        ))
+        .into_iter()
+        .map(Ok::<_, VajramError>)
+        .collect::<Vec<_>>();
+        let bad = crate::keka_samples::errors::error_handling::fail_always::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs { input: _inputs.input });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
+        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
         for __i in 0..__n {
-            __out.push('__item: {
-                let _inputs = &_inputs[__i];
-                let good = Clone::clone(&good[__i]);
-                let bad = Clone::clone(&bad[__i]);
-                Ok(_arena.alloc((good.valuePresent() == bad.errorPresent())))
-            });
+            let _inputs = &_inputs[__i];
+            let good = Clone::clone(&good[__i]);
+            let bad = Clone::clone(&bad[__i]);
+            __out.push({ _arena.alloc((good.valuePresent() == bad.errorPresent())) });
         }
         __out
     }
@@ -163,71 +136,101 @@ pub mod check_errors_in_fanout {
         pub input: &'i String,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
-        _inputs: Vec<CheckErrorsInFanoutInputs<'i>>,
-        _arena: &'a Arena,
-        _context: &crate::keka_rt::AppContext<I>,
-    ) -> Vec<Result<&'a bool, VajramError>> {
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<CheckErrorsInFanoutInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
-        let _inputs_fut = async move {
-            Rc::new({
-                let mut __v = Vec::with_capacity(__n);
-                for __i in 0..__n {
-                    let _inputs = &_inputs[__i];
-                    __v.push(&*_arena.alloc(vec![(*_inputs.input).clone(), (*_inputs.input).clone()]));
-                }
-                __v
-            })
-        }
-        .boxed_local()
-        .shared();
-        let _results_needs_inputs = _inputs_fut.clone();
-        let _results_fut = async move {
-            let inputs = _results_needs_inputs.await;
-            Rc::new({
-                let mut __groups: Vec<Result<Vec<crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs>, VajramError>> = Vec::with_capacity(__n);
-                for __i in 0..__n {
-                    __groups.push('__item: {
-                        let _inputs = &_inputs[__i];
-                        let inputs = Clone::clone(&inputs[__i]);
-                        Ok(inputs
-                            .clone()
-                            .into_iter()
-                            .map(|_it| crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs { input: _arena.alloc(_it) })
-                            .collect::<Vec<_>>())
-                    });
-                }
-                let mut __results = crate::keka_samples::errors::error_handling::fail_always::call(__groups.iter().filter_map(|_g| _g.as_ref().ok()).flatten().cloned().collect(), _arena, _context)
-                    .await
-                    .into_iter();
-                __groups
-                    .into_iter()
-                    .map(|_g| {
-                        match (match _g {
-                            Ok(_reqs) => {
-                                let _resps = __results.by_ref().take(_reqs.len()).collect::<Vec<_>>();
-                                Ok(_reqs.into_iter().zip(_resps).map(|(_q, _r)| Call { req: _q, resp: _r }).collect::<Vec<_>>())
-                            }
-                            Err(_e) => Err(_e),
-                        }) {
-                            Ok(_x) => _x,
-                            Err(_) => unreachable!(),
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            })
-        }
-        .boxed_local()
-        .shared();
-        let (inputs, results) = futures::join!(_inputs_fut.clone(), _results_fut.clone());
-        let mut __out: Vec<Result<&'a bool, VajramError>> = Vec::with_capacity(__n);
-        for __i in 0..__n {
-            __out.push('__item: {
+        let inputs = {
+            let mut __v = Vec::with_capacity(__n);
+            for __i in 0..__n {
                 let _inputs = &_inputs[__i];
-                let results = Clone::clone(&results[__i]);
-                Ok(_arena.alloc(!(results.is_empty())))
-            });
+                __v.push(&*_arena.alloc(vec![(*_inputs.input).clone(), (*_inputs.input).clone()]));
+            }
+            __v
+        };
+        let results = {
+            let mut __groups: Vec<Result<Vec<crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs>, VajramError>> = Vec::with_capacity(__n);
+            for __i in 0..__n {
+                __groups.push('__item: {
+                    let _inputs = &_inputs[__i];
+                    let inputs = Clone::clone(&inputs[__i]);
+                    Ok(inputs
+                        .clone()
+                        .into_iter()
+                        .map(|_it| crate::keka_samples::errors::error_handling::fail_always::FailAlwaysInputs { input: _arena.alloc(_it) })
+                        .collect::<Vec<_>>())
+                });
+            }
+            let mut __results =
+                crate::keka_samples::errors::error_handling::fail_always::call(__groups.iter().filter_map(|_g| _g.as_ref().ok()).flatten().cloned().collect(), _arena, _context).into_iter();
+            __groups
+                .into_iter()
+                .map(|_g| {
+                    match (match _g {
+                        Ok(_reqs) => {
+                            let _resps = __results.by_ref().take(_reqs.len()).collect::<Vec<_>>();
+                            Ok(_reqs.into_iter().zip(_resps).map(|(_q, _r)| Call { req: _q, resp: _r }).collect::<Vec<_>>())
+                        }
+                        Err(_e) => Err(_e),
+                    }) {
+                        Ok(_x) => _x,
+                        Err(_) => unreachable!(),
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            let results = Clone::clone(&results[__i]);
+            __out.push({ _arena.alloc(!(results.is_empty())) });
+        }
+        __out
+    }
+}
+
+pub mod check_no_errors_in_fanout {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct CheckNoErrorsInFanoutInputs<'i> {
+        pub input: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<CheckNoErrorsInFanoutInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
+        let __n = _inputs.len();
+        let inputs = {
+            let mut __v = Vec::with_capacity(__n);
+            for __i in 0..__n {
+                let _inputs = &_inputs[__i];
+                __v.push(&*_arena.alloc(vec![(*_inputs.input).clone(), (*_inputs.input).clone()]));
+            }
+            __v
+        };
+        let results = {
+            let mut __groups = Vec::with_capacity(__n);
+            for __i in 0..__n {
+                let _inputs = &_inputs[__i];
+                let inputs = Clone::clone(&inputs[__i]);
+                __groups.push(
+                    inputs
+                        .clone()
+                        .into_iter()
+                        .map(|_it| crate::keka_samples::errors::error_handling::succeed::SucceedInputs { input: _arena.alloc(_it) })
+                        .collect::<Vec<_>>(),
+                );
+            }
+            let __sizes: Vec<usize> = __groups.iter().map(|_g| _g.len()).collect();
+            let mut __results = (crate::keka_samples::errors::error_handling::succeed::call(__groups.into_iter().flatten().collect(), _arena, _context))
+                .into_iter()
+                .map(Ok::<_, VajramError>)
+                .collect::<Vec<_>>()
+                .into_iter();
+            __sizes.into_iter().map(|_size| __results.by_ref().take(_size).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            let results = Clone::clone(&results[__i]);
+            __out.push({ _arena.alloc((results.okCount() == 2)) });
         }
         __out
     }
@@ -510,17 +513,15 @@ pub mod check_single_call {
                     }
                     __v
                 };
-                let mut __results = crate::keka_samples::errors::error_handling::succeed::call(__ins.iter().filter_map(|_r| _r.as_ref().ok().cloned()).collect(), _arena, _context)
-                    .await
-                    .into_iter();
+                let mut __results = crate::keka_samples::errors::error_handling::succeed::call(__ins.iter().filter_map(|_r| _r.as_ref().ok().cloned()).collect(), _arena, _context).into_iter();
                 __ins
                     .into_iter()
                     .map(|_r| match _r {
-                        Ok(_q) => match __results.next().unwrap() {
-                            Ok(_v) => Ok(Call { req: _q, resp: _v }),
-                            Err(_e) => Err(_e),
+                        Ok(_q) => Call {
+                            req: _q,
+                            resp: __results.next().unwrap(),
                         },
-                        Err(_e) => Err(_e),
+                        Err(_) => unreachable!(),
                     })
                     .collect::<Vec<_>>()
             })
@@ -532,10 +533,7 @@ pub mod check_single_call {
         for __i in 0..__n {
             __out.push('__item: {
                 let _inputs = &_inputs[__i];
-                let call = match Clone::clone(&call[__i]) {
-                    Ok(__v) => __v,
-                    Err(__e) => break '__item Err(__e),
-                };
+                let call = Clone::clone(&call[__i]);
                 Ok(_arena.alloc((call.req.input == _inputs.input)))
             });
         }

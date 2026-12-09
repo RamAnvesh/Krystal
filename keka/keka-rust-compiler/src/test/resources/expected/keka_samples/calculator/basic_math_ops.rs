@@ -15,9 +15,8 @@ pub mod add {
         pub b: &'i i32,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<AddInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<Result<&'a i32, VajramError>> {
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<AddInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<Result<&'a i32, VajramError>> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
         let mut __out: Vec<Result<&'a i32, VajramError>> = Vec::with_capacity(__n);
         for __i in 0..__n {
             __out.push('__item: {
@@ -43,13 +42,8 @@ pub mod multiply {
         pub b: &'i i32,
     }
 
-    pub async fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
-        _inputs: Vec<MultiplyInputs<'i>>,
-        _arena: &'a Arena,
-        _context: &crate::keka_rt::AppContext<I>,
-    ) -> Vec<Result<&'a i32, VajramError>> {
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<MultiplyInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<Result<&'a i32, VajramError>> {
         let __n = _inputs.len();
-        let _inputs = &_inputs;
         let mut __out: Vec<Result<&'a i32, VajramError>> = Vec::with_capacity(__n);
         for __i in 0..__n {
             __out.push('__item: {

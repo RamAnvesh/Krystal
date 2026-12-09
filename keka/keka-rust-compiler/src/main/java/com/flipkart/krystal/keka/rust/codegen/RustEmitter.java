@@ -327,9 +327,10 @@ public final class RustEmitter {
           symbolTable.isErrableCallee(currentFile, dependency.invocation().vajramName());
       // A fanned-out facet of plain `T` collapses its elements' failures into one per input.
       // The same holds for a `Call` facet, whose response (when `T?`) stays inside the pair.
+      // A plain facet declared `T?` holds a Result per input even if the callee cannot fail.
       return isFanoutDependency(facet) || isCallType(dependency.type())
           ? calleeErrable && !elementType(dependency).errable()
-          : calleeErrable;
+          : calleeErrable || elementType(dependency).errable();
     }
     return false;
   }
@@ -840,7 +841,10 @@ public final class RustEmitter {
     String inputsType = calleeModule + "::" + calleeType + "Inputs";
     String bindings = perInputBindings(refs);
     boolean tainted = isTainted(refs);
-    boolean calleeErrable = isCalleeErrable(invocation.vajramName());
+    // A facet declared `T?` on a non-errable callee: its results are lifted into `Ok`s, so the rest
+    // of the lowering sees exactly what an errable callee would have returned.
+    boolean lift = elementsHandled && !isCalleeErrable(invocation.vajramName());
+    boolean calleeErrable = lift || isCalleeErrable(invocation.vajramName());
     DepInputResolver fannedResolver = findFanned(invocation, declaredFanout);
     if (fannedResolver == null) {
       List<String> fieldList = new ArrayList<>();
@@ -850,20 +854,24 @@ public final class RustEmitter {
       String inputs = inputsType + " { " + String.join(", ", fieldList) + " }";
       if (!tainted && !pairing) {
         String batch = collectPerInput(refs, inputs, false);
-        return asyncInvocation(
-            calleeModule + "::call(" + batch + arenaArg + contextArg + ")",
-            invocation.vajramName());
+        return liftIf(
+            lift,
+            asyncInvocation(
+                calleeModule + "::call(" + batch + arenaArg + contextArg + ")",
+                invocation.vajramName()));
       }
       // Some of this call's inputs may have failed upstream: only the surviving ones go to the
       // callee, and its outputs are scattered back to their original positions.
       String call =
-          asyncInvocation(
-              calleeModule
-                  + "::call(__ins.iter().filter_map(|_r| _r.as_ref().ok().cloned()).collect()"
-                  + arenaArg
-                  + contextArg
-                  + ")",
-              invocation.vajramName());
+          liftIf(
+              lift,
+              asyncInvocation(
+                  calleeModule
+                      + "::call(__ins.iter().filter_map(|_r| _r.as_ref().ok().cloned()).collect()"
+                      + arenaArg
+                      + contextArg
+                      + ")",
+                  invocation.vajramName()));
       return "{ let __ins: Vec<Result<"
           + inputsType
           + ", VajramError>> = { let mut __v = Vec::with_capacity(__n); for __i in 0..__n { "
@@ -879,7 +887,11 @@ public final class RustEmitter {
           + (pairing
               ? pairedCall(calleeErrable, elementsHandled, tainted)
               : calleeErrable ? "__results.next().unwrap()" : "Ok(__results.next().unwrap())")
-          + ", Err(_e) => Err(_e) }).collect::<Vec<_>>() }";
+          // An untainted pairing has no failed inputs, and its entries are bare `Call`s.
+          + (!pairing || isPairedResult(calleeErrable, elementsHandled, tainted)
+              ? ", Err(_e) => Err(_e)"
+              : ", Err(_) => unreachable!()")
+          + " }).collect::<Vec<_>>() }";
     }
 
     String fannedField =
@@ -914,6 +926,7 @@ public final class RustEmitter {
     if (pairing) {
       return emitPairedFanout(
           invocation,
+          lift,
           calleeModule,
           inputsType,
           groupOf,
@@ -925,13 +938,15 @@ public final class RustEmitter {
     }
     if (!tainted && !collapse) {
       String call =
-          asyncInvocation(
-              calleeModule
-                  + "::call(__groups.into_iter().flatten().collect()"
-                  + arenaArg
-                  + contextArg
-                  + ")",
-              invocation.vajramName());
+          liftIf(
+              lift,
+              asyncInvocation(
+                  calleeModule
+                      + "::call(__groups.into_iter().flatten().collect()"
+                      + arenaArg
+                      + contextArg
+                      + ")",
+                  invocation.vajramName()));
       // Flatten every input's fanned inputs into one callee batch, then split the callee's outputs
       // back into one group per input using the recorded group sizes.
       return "{ let mut __groups = Vec::with_capacity(__n); for __i in 0..__n { "
@@ -948,13 +963,15 @@ public final class RustEmitter {
     // Same, but an input can fail as a whole (a failed upstream facet, or a failed element): its
     // group is left out of the callee batch and its entry is the `Err`.
     String call =
-        asyncInvocation(
-            calleeModule
-                + "::call(__groups.into_iter().filter_map(|_g| _g.ok()).flatten().collect()"
-                + arenaArg
-                + contextArg
-                + ")",
-            invocation.vajramName());
+        liftIf(
+            lift,
+            asyncInvocation(
+                calleeModule
+                    + "::call(__groups.into_iter().filter_map(|_g| _g.ok()).flatten().collect()"
+                    + arenaArg
+                    + contextArg
+                    + ")",
+                invocation.vajramName()));
     String group = collapse ? collapseGroup() : "Ok(_group)";
     return "{ let mut __groups: Vec<Result<Vec<"
         + inputsType
@@ -978,15 +995,28 @@ public final class RustEmitter {
    * {@code _q}. A plain-{@code T} response that failed fails the input.
    */
   private static String pairedCall(boolean calleeErrable, boolean handled, boolean tainted) {
-    boolean outerResult = tainted || (calleeErrable && !handled);
+    boolean outerResult = isPairedResult(calleeErrable, handled, tainted);
     String response = "__results.next().unwrap()";
     if (calleeErrable && !handled) {
       return "match "
           + response
           + " { Ok(_v) => Ok(Call { req: _q, resp: _v }), Err(_e) => Err(_e) }";
     }
-    String pair = "Ok(Call { req: _q, resp: " + response + " })";
-    return outerResult ? pair : "match (" + pair + ") { Ok(_x) => _x, Err(_) => unreachable!() }";
+    String pair = "Call { req: _q, resp: " + response + " }";
+    return outerResult ? "Ok(" + pair + ")" : pair;
+  }
+
+  /** Whether a {@code Call<_, T>} facet's entry is a {@code Result} rather than a bare pair. */
+  private static boolean isPairedResult(boolean calleeErrable, boolean handled, boolean tainted) {
+    return tainted || (calleeErrable && !handled);
+  }
+
+  /**
+   * Turns a non-errable callee's {@code Vec<T>} of outputs into the {@code Vec<Result<T, _>>} an
+   * errable callee returns, for a facet declared {@code T?}.
+   */
+  private static String liftIf(boolean lift, String call) {
+    return lift ? "(" + call + ").into_iter().map(Ok::<_, VajramError>).collect::<Vec<_>>()" : call;
   }
 
   /**
@@ -998,6 +1028,7 @@ public final class RustEmitter {
    */
   private String emitPairedFanout(
       DependencyInvocation invocation,
+      boolean lift,
       String calleeModule,
       String inputsType,
       String groupOf,
@@ -1007,12 +1038,14 @@ public final class RustEmitter {
       boolean handled,
       boolean outerResult) {
     String call =
-        asyncInvocation(
-            calleeModule
-                + "::call(__groups.iter().filter_map(|_g| _g.as_ref().ok()).flatten().cloned().collect()"
-                + callArgs
-                + ")",
-            invocation.vajramName());
+        liftIf(
+            lift,
+            asyncInvocation(
+                calleeModule
+                    + "::call(__groups.iter().filter_map(|_g| _g.as_ref().ok()).flatten().cloned().collect()"
+                    + callArgs
+                    + ")",
+                invocation.vajramName()));
     String pairs =
         calleeErrable && !handled
             ? "{ let mut _pairs = Vec::new(); let mut _first_err = None; for (_q, _r) in _reqs.into_iter().zip(_resps) { match _r { Ok(_v) => _pairs.push(Call { req: _q, resp: _v }), Err(_e) => { _first_err.get_or_insert(_e); } } } match (_pairs.is_empty(), _first_err) { (true, Some(_e)) => Err(_e), _ => Ok(_pairs) } }"

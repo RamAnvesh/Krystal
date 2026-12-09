@@ -78,6 +78,7 @@ class KekaSamplesTest {
   void errableAsyncCalleeYieldsPerInputResults() throws Exception {
     assertThat(runVajram("checkErrors", "--input", "x")).isEqualTo("true");
     assertThat(runVajram("checkErrorsInFanout", "--input", "x")).isEqualTo("true");
+    assertThat(runVajram("checkNoErrorsInFanout", "--input", "x")).isEqualTo("true");
     assertThat(runVajram("checkSingleCall", "--input", "x")).isEqualTo("true");
   }
 

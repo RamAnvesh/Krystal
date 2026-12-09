@@ -122,7 +122,7 @@ public final class Resolver {
     }
     for (ComputedFacet facet : vajram.computedFacets()) {
       if (facet instanceof Dependency dependency
-          && !dependency.type().errable()
+          && !handlesErrors(dependency.type())
           && table.isErrableCallee(file, dependency.invocation().vajramName())) {
         diagnostics.error(
             dependency.location(),
@@ -135,8 +135,8 @@ public final class Resolver {
                 + "' - declare it as '"
                 + dependency.name()
                 + ": "
-                + dependency.type().name()
-                + "?' and handle the error, or make '"
+                + (isCall(dependency.type()) ? "Call<_, T?>" : dependency.type().name() + "?")
+                + "' and handle the error, or make '"
                 + vajram.name()
                 + "' errable");
       }
@@ -153,6 +153,15 @@ public final class Resolver {
               + vajram.outputType().name()
               + "?'");
     }
+  }
+
+  /** {@code T?}, or {@code Call<_, T?>}: the facet holds each response's error for the author. */
+  private static boolean handlesErrors(TypeRef type) {
+    return type.errable() || (isCall(type) && type.typeArgs().get(1).errable());
+  }
+
+  private static boolean isCall(TypeRef type) {
+    return "Call".equals(type.name()) && type.typeArgs().size() == 2;
   }
 
   private static String describe(Completion completion) {
