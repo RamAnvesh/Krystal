@@ -24,45 +24,38 @@ TODO
 A vajram is the basic unit of work in keka. The closest analog t a traditional programming construct is a function. But
 to be more precise, a vajram provides a function-like interface to its callers - it accepts inputs and produces an
 output. But underneath, it is a collection of functions that may execute independently to orchestrate the computation of
-the final response. A vajram definition has the following parts
+the final response. A vajram is declared like this:
 
-* The
-  `vajram` keyword.
+```keka
+`pure
+vj* name(input1: Type1; input2: *Type2): Output~<Errors>
+    inject (injection: Type3)
+    permit module {
+  facet1: T1 = dependency(input = input1);   // facets: dependencies and fields
+  ~{ ... }                                   // the output logic
+}
+```
+
+* The `vj` keyword, followed by `*` if the vajram has an [effect](#effects). Annotations come before `vj`.
 * The name of the vajram. This is used (along with the namespace) to refer to this vajram elsewhere.
-  The name of the vajram can be preceded by zero or more [annotations](#annotations)
-* [Vajram inputs](#vajram-inputs): One or more inputs that the vajram accepts. These have an
-  optional
-  `in` keyword followed by braces in which a comma seperated list of inputs are defined.
-  Each input has a data type and name. Each input declaration can be preceded by zero or
-  more [annotations](#annotations).
-* [Vajram output](#vajram-output): every vajram defines the type of its output using the
-  `out`
-  keyword followed by
-  the type of the output. Vajrams which don't return anything use the
-  `void` keyword as the type.
-  The type can be [annotated](#annotations).
-* [Vajram injections](#vajram-injections): A vajram may declare injections - values that it wants
-  the runtime to provide every time the vajram is executed.
-* [Vajram Permissions](#vajram-permissions): A vajram may declare permissions using the
-  `permit`
-  keyword followed by different types of permissions. There are two main types of permissions -
-  `callers` and
-  `impls`.
-  `callers` is followed by a level (`private`, `package`, `module` or `public`) or by a list of the vajrams which
-  are allowed to call it. See [Vajram permissions](#vajram-permissions).
-  `impls` permission is only applicable
-  to [vajram traits](#vajram-trait) - it either declares
-  `public` - anyone can implement it, or a
-  list of vajrams which are allowed to implement it.
-* Vajram control block: The vajram control block is enclosed in curly braces
-  `{}`. A vajram control
-  block contains a list of zero or more dependency facets followed by a single output block.
-* Vajram dependency: A vajram dependency declares that a vajram depends on another vajram's output and assigns that
-  output to a
-  `dependency facet` - a variable which can be used elsewhere in the vajram.
-* Output block: The output block in enclosed in a set of
-  `{}` prefixed with the keyword
-  `out` and can have arbitrary logic which computes the output of the vajram.
+* [Vajram inputs](#vajram-inputs) in parentheses, separated by `;` (or by `,` for inputs
+  [bound by position](#calling-vajrams-from-logic-blocks)). Each is a [declaration](#declarations):
+  `name: Type`.
+* [Vajram output](#vajram-output): a `:` followed by the output type, as in every other declaration. The type says
+  when the output is available (`~`, `~~`, see [Vajram output completion](#vajram-output-completion)) and what the
+  vajram can fail with (`?`, `<...>`, see [Errability](#errability)). A vajram that returns nothing has the output
+  type `void`.
+* [Vajram injections](#vajram-injections): `inject (...)` declares values that the runtime provides every time the
+  vajram is executed.
+* [Permissions](#permissions): `permit` is followed by a level (`private`, `package`, `module` or `public`), or by a
+  list of the vajrams which are allowed to call it. A [vajram trait](#vajram-trait) also says who may implement it,
+  with `impl:`.
+* The vajram body, in braces: zero or more facets, followed by the [output logic](#vajram-output).
+  * Vajram dependency: a facet that declares that a vajram depends on another vajram's output, and assigns that
+    output to a `dependency facet`, a variable which can be used elsewhere in the vajram.
+  * Output logic: everything after the last facet. Its last expression is the output. It is wrapped in `~{ ... }` or
+    `~~{ ... }` when the logic itself returns soon or later, and may be a single call to another vajram that the
+    output is [delegated](#output-logic-delegation-mode) to.
 
 ### Annotations
 
@@ -99,10 +92,10 @@ Every declaration is written name first, `name: Type`: vajram inputs, injections
 annotation parameters.
 
 ```keka
-vajram greetFriends(userId: `batched string, limit: int32) out string~ inject (console: ConsoleWriter) {
+vj greetFriends(userId: `batched string; limit: int32): string~ inject (console: ConsoleWriter) {
   friendIds: string... = ...getFriendIds(userId = userId);
   greeting: `local string = makeGreeting(userId = userId);
-  out { ... }
+  ...
 }
 
 model Account(id: string; owner: string; tier: int32 = 1)
@@ -111,7 +104,8 @@ model Account(id: string; owner: string; tier: int32 = 1)
 * **Annotations go after the colon**, before the type: `` userId: `batched string ``, `` tx: `own Transaction ``,
   `` greeting: `local string ``. So every declaration starts with its name, and names line up at the left.
 * A fanout facet's `...` follows its type: `paths: string... = [a, b]`.
-* A vajram's output type follows `out`, as before: `out string`, `out int64~`.
+* A vajram's output type follows the `:` after its inputs: `vj f(x: int32): string`. A vajram is declared like its
+  output: its name, then its type.
 * Every declaration states its type. Leaving it out where it can be inferred is a
   [candidate feature](#optional-types).
 
@@ -123,30 +117,30 @@ This section is the authoritative definition of the kinds of models and of how g
 
 Every model has a **kind**, which says how its values may be used:
 
-|                                              | Value model (`` `val ``)                   | Object model (`` `obj ``)            | Must-consume model                     |
-|----------------------------------------------|--------------------------------------------|--------------------------------------|----------------------------------------|
-| Identity                                     | None                                       | Yes                                  | Yes                                    |
-| [`same`](#equality-same-and-eq)              | By contents                                | The same object only                 | The same object only                   |
-| `copy`                                       | Allowed                                    | Not allowed                          | Not allowed                            |
-| Deduped or cached                            | Yes                                        | Never                                | Never                                  |
-| Crosses a process boundary, persists across `~~` | Yes                                    | No                                   | No                                     |
-| [`start`](#start)                            | Optional, must be pure                     | Optional, may have effects           | Optional, may have effects             |
-| [`end`](#end-of-life)                        | Not allowed                                | Optional                             | Optional; runs only on failure paths   |
-| Consuming operations                         | None                                       | None                                 | Yes, and every value must be consumed  |
+|                                              | Value model (`` `val ``)                   | Object model (`` `obj ``)            |
+|----------------------------------------------|--------------------------------------------|--------------------------------------|
+| Identity                                     | None                                       | Yes                                  |
+| [`same`](#equality-same-and-eq)              | By contents                                | The same object only                 |
+| `copy`                                       | Allowed                                    | Not allowed                          |
+| Deduped or cached                            | Yes                                        | Never                                |
+| Crosses a process boundary, persists across `~~` | Yes                                    | No                                   |
+| [`start`](#start)                            | Optional, must be pure                     | Optional, may have effects           |
+| [Ending vajrams](#end-of-life)               | Not allowed                                | Optional                             |
+| [Explicit end](#explicit-end)                | Not allowed                                | Optional: `` `explicitEnd(MUST) ``   |
 
 * **Every model declares its kind** with an annotation: `` `val `` for a value model, `` `obj `` for an object model.
-  There is no default: a model that declares neither is a compile error. An object model may also declare itself
-  [must-consume](#must-consume-types) with the `` `MustConsume `` annotation.
+  There is no default: a model that declares neither is a compile error. An object model may also require its values
+  to be [ended explicitly](#explicit-end), with `` `explicitEnd(MUST) ``.
 * Kinds are declared on the model, not expressed as interfaces: they say how a model's values may be used, not what
   operations they offer.
 * **Value models** are for data. **Object models** represent resources, such as files, sockets, connections, or
-  database snapshots. **Must-consume models** represent resources whose use must end with an explicit decision, such
-  as transactions.
+  database snapshots. Object models with **`` `explicitEnd(MUST) ``** represent resources whose use must end with an
+  explicit decision, such as transactions.
 * "Never deduped or cached" means that a vajram whose output contains an object is never deduped or cached:
   each call must produce a new value.
 * **A value model cannot hold an object**, in a field or inside a collection: values can be copied and sent across
-  processes, and objects cannot. An object model can hold other objects. A model that holds a must-consume value must
-  itself be must-consume.
+  processes, and objects cannot. An object model can hold other objects. A model that holds an
+  `` `explicitEnd(MUST) `` value must itself be `` `explicitEnd(MUST) ``.
 * **Identity and mutability are independent.** An object may be held as `T` or as `*T`, like any other value.
   An operation that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
   needs `s: *Socket`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
@@ -155,23 +149,27 @@ Every model has a **kind**, which says how its values may be used:
 #### Implementations
 
 * A model is a specification. Its implementations are subtypes of it: the default implementation (`Type#default`),
-  implementations generated by model protocols (`Type#Json`, `Type#Protobuf`), and named implementations such as
-  `Type#InMemory` (the syntax for declaring a named implementation is undecided).
-* **Every implementation has its model's kind.**
+  implementations generated by model protocols (`Type#Json`, `Type#Protobuf`), and models that declare
+  `impl` (see [Models implementing models](#models-implementing-models)). How user-declared implementations are named,
+  and whether they are also reachable through `#`, is undecided.
+* **Every implementation has its model's kind** and its model's `` `explicitEnd ``.
     * An implementation cannot opt out of being an object model. (Allowing it is a
       [candidate feature](#parent-models-with-either-semantics).)
-    * An implementation may opt out of being must-consume. See [Must-consume types](#implementations-that-opt-out).
     * An implementation cannot opt in to a kind its model does not have.
+* An implementation may add [ending vajrams](#end-of-life) of its own. Code that holds a value of the implementation's
+  type can call them.
 
 #### Type parameters
 
-* A type parameter of a generic model or vajram declares which kinds it accepts (syntax undecided). By default, it
-  accepts only types that are not must-consume. It may declare that it accepts every kind.
-* Generic code whose type parameter accepts every kind treats values of that type as must-consume: it cannot let them
-  go, only move them (return them, pass them on, or store them).
+* A type parameter of a generic model or vajram declares which kinds it accepts (syntax undecided).
+* **`` `explicitEnd `` of a type parameter** is `UNKNOWN` by default (see [Explicit end](#explicit-end)): generic code
+  does not know whether its values must be ended, so it treats them as `MUST`. It cannot let them go, only move them
+  (return them, pass them on, or store them). A type parameter may declare `MAY` instead, and then accepts only types
+  whose values may be dropped.
 * An operation of a generic model can be constrained on the model's type parameters (syntax undecided), so that it
-  exists only for some instantiations. For example, `List.clear` exists only when the element type is not
-  must-consume.
+  exists only for some instantiations. For example, `List.clear` exists only when the element type is `MAY`. Generic
+  code is checked for each instantiation (monomorphization). The constraint is declared on the operation, so that
+  calling `clear` on a `List<Transaction>` is an error at the call, not inside `List`.
 * **Variance.** An implementation is a subtype of its model, so:
     * an immutable borrow is covariant: a `List<Order#Json>` can be lent as a `List<Order>`;
     * a mutable borrow is invariant: a callee given `*List<Transaction>` could add a `Transaction#Postgres` to a list
@@ -182,37 +180,49 @@ Every model has a **kind**, which says how its values may be used:
   So a generic union has the same variants for every instantiation. See
   [Decisions to reconsider](#type-parameters-as-union-variants).
 
-#### Must-consume types
+#### Explicit end
 
-An object model may be declared **must-consume** with the `` `MustConsume `` annotation. Its values are linear: on
-every path that completes normally, each value must be consumed exactly once, by one of the model's consuming
-operations. A transaction is the typical example: its consuming operations are `commit` and `rollback`, so the compiler makes sure every transaction is either
+An object model may require its values to be ended explicitly. On every path that completes normally, each such value
+must be ended exactly once, by one of its model's named [ending vajrams](#end-of-life). A transaction is the typical
+example: its ending vajrams are `commit` and `rollback`, so the compiler makes sure every transaction is either
 committed or rolled back.
 
 ```keka
-`obj `MustConsume
-model Transaction(...)        // consuming operations: commit(`own this), rollback(`own this)
+`obj `explicitEnd(MUST)
+model Transaction(id: string; account: string) {
+  end* commit(): void~<CommitFailed> { ... }
+  end* rollback(reason: string): void~ { ... }
+  end* ~{ ... }                         // the default end: on failure paths, the runtime rolls back
+}
 ```
 
-Only must-consume values have owners in the sense below. Every other value's memory is managed by
-[scopes](#scopes), and nobody declares ownership of it.
+`` `explicitEnd `` has three values:
 
-##### Consuming operations
+| Value     | Meaning                                                              | May a value be dropped without an end? |
+|-----------|----------------------------------------------------------------------|----------------------------------------|
+| `MUST`    | Every value must be ended by a named ending vajram                   | No                                     |
+| `MAY`     | Ending vajrams may be called, or skipped; the runtime ends the value | Yes                                    |
+| `UNKNOWN` | Not known: the default for [type parameters](#type-parameters)       | No: treated as `MUST`                  |
 
-* A consuming operation is an operation of the model whose `this` is `` `own `` (for example
-  `` vajram commit(`own this) ``). Only must-consume models have consuming operations.
-* Until models can declare operations, a vajram that takes a must-consume value through an `` `own `` input is the
-  operation that consumes it: it may pass the value on, but does not have to.
-* A consuming operation ends the value, so the value's [`end`](#end-of-life) does not run afterwards. Using a value
-  after it has been consumed is a compile error.
-* A consuming operation that fails still consumes the value. The model decides what state the underlying resource is
-  left in.
-* Only the value's owner can consume it. A callee that borrows the value, even mutably, cannot.
+* A model without the annotation is `MAY`. Only `MUST` is written on a model, and only on an object model. `UNKNOWN`
+  is written only on type parameters.
+* Having ending vajrams with inputs does not make a model `MUST`: only the annotation makes ending mandatory.
+
+##### Ending vajrams and ownership
+
+* An ending vajram (`end`, `end*`) takes its value over: its `this` is owned, not borrowed. Calling one ends the
+  value, so the value's default end does not run afterwards. Using a value after it has been ended is a compile error.
+* **Only the value's owner can end it.** A callee that borrows the value, even mutably, cannot. For a `MAY` value, the
+  owner must also not have shared it: a value stored in a field, a container or a facet that another holder can reach
+  cannot be ended explicitly, and is ended by the runtime after its last holder lets go.
+* An ending vajram that fails still ends the value. The value's default end does not run, its fields are ended, and
+  the error goes to the caller, which may handle it like the error of any call. The model decides what state the
+  underlying resource is left in.
 
 ##### Owners
 
-Every must-consume value has exactly one owner at a time. Which declaration owns it follows from the declaration's
-position; the only marker is `` `own `` (name undecided):
+Every `MUST` value, and every value about to be ended explicitly, has exactly one owner at a time. Which declaration
+owns it follows from the declaration's position; the only marker is `` `own `` (name undecided):
 
 | Position                                                       | Owner or borrow?                                                     |
 |----------------------------------------------------------------|----------------------------------------------------------------------|
@@ -224,27 +234,28 @@ position; the only marker is `` `own `` (name undecided):
 
 * Ownership moves by returning the value, by passing it to an `` `own `` input, by storing it in a field or container,
   or by binding it with `` `own ``. Using the previous owner afterwards is a compile error.
-* **A must-consume value is stored only by its owner.** No field, container or facet can hold a reference to one that
-  it does not own, and borrows of it last only for a call. So no reference to it can outlive its consumption.
+* **A `MUST` value is stored only by its owner.** No field, container or facet can hold a reference to one that it does
+  not own, and borrows of it last only for a call. So no reference to it can outlive its end.
+* `` `own `` is allowed on an input of an object type, or of a type parameter. On a value model it is a compile error.
 
 ```keka
-vajram begin() out *Transaction~ { ... }                          // transfers ownership to the caller
-vajram debit(tx: *Transaction, ...) out void~ { ... }              // borrows: works inside the transaction
-vajram finish(tx: `own Transaction, ok: bool) out void~ { ... }     // takes it over: must commit or roll back
+vj begin(): *Transaction~ { ... }                                // transfers ownership to the caller
+vj debit(tx: *Transaction; amountMinor: int64): void~ { ... }    // borrows: works inside the transaction
+vj finish(tx: `own Transaction; ok: bool): void~ { ... }         // takes it over: must commit or roll back
 
-vajram transfer(...) out void~ {
-  tx: *Transaction = db.begin();                                 // owner
-  _: void = debit(tx = *tx, ...);
-  out { tx.commit(); }                                          // without this, a compile error
+vj* transfer(...): void~ {
+  tx: *Transaction = begin();                                    // owner
+  _: void = debit(tx = *tx; amountMinor = 150);
+  tx.commit()                                                    // without this, a compile error
 }
 ```
 
 ##### Paths
 
-* **Normal paths.** On every path that completes normally, each must-consume value that the block owns must have been
-  consumed by one of its consuming operations, or moved, before the block exits. Otherwise it is a compile error.
-* **Failure paths.** On a failure path, a value that has not been consumed is ended automatically: its `end` runs. For
-  a transaction, that is a rollback. So for a must-consume model, `end` runs only on failure paths.
+* **Normal paths.** On every path that completes normally, each `MUST` value that the block owns must have been ended
+  by a named ending vajram, or moved, before the block exits. Otherwise it is a compile error.
+* **Failure paths.** On a failure path, a value that has not been ended is ended by the runtime, with its
+  [default end](#end-of-life). For a transaction, that is a rollback.
 
 | Path                                                                 | Kind    |
 |----------------------------------------------------------------------|---------|
@@ -254,49 +265,32 @@ vajram transfer(...) out void~ {
 | A dependency declared as plain `T` fails, and the failure propagates | Failure |
 | The block is cancelled (a losing hedged attempt, a passed deadline)  | Failure |
 
-* **Branches.** Every branch must leave each must-consume value in the same state: consumed in all of them, or in
-  none. A value consumed on only some branches is a compile error where the branches join.
-* **Facets.** A must-consume facet is consumed by exactly one consumer, which must provably be its last use (see
+* **Branches.** Every branch must leave each `MUST` value in the same state: ended in all of them, or in none. A value
+  ended on only some branches is a compile error where the branches join. A `MAY` value may be ended on some branches
+  only: it is then *maybe ended*, using it after the join is a compile error, and the runtime runs its default end at
+  end of life only if it was not ended (it records which branch ran).
+* **Facets.** A `MUST` facet is ended or moved by exactly one consumer, which must provably be its last use (see
   [Moves](#moves)).
-* **Moving transfers the obligation.** A callee that receives the value through an `` `own `` input must consume it on
-  its own normal paths. So must a caller that receives it as an output.
+* **Moving transfers the obligation.** A callee that receives a `MUST` value through an `` `own `` input must end or
+  move it on its own normal paths. So must a caller that receives it as an output.
 
 ##### Containers
 
-* A container that holds must-consume values is itself must-consume. It is consumed by *draining* it: a consuming
-  iteration that hands each element over to be consumed (syntax undecided).
-* Removing an element returns it, and the remover must consume it.
+* **Containers accept every type.** A container that holds `MUST` values is itself `MUST`. It is ended by *draining*
+  it: an iteration that hands each element over to be ended (syntax undecided).
+* Removing an element returns it, and the remover must end or move it.
 * Operations that would let elements go silently (`clear`, a `put` that overwrites, ignoring the value returned by a
-  removal) do not exist for such a container (see [Type parameters](#type-parameters)).
-* If a block fails while it owns the container, every remaining element's `end` runs.
-
-##### Generic code
-
-* A generic model or vajram can hold must-consume values only through a type parameter that accepts every kind (see
-  [Type parameters](#type-parameters)). The compiler checks that the generic code never lets a value of that type go
-  without consuming or moving it. For example, `Map.put` must then return the value it replaces. Without this,
-  `orDefault(maybeTx, newTx)` could silently drop `newTx`.
-* `` `own `` on an input whose type is a type parameter takes the value over when the type argument is must-consume,
-  and has no effect otherwise. `` `own `` on an input of a concrete type that is not must-consume is a compile error.
-* For example, a `List<T>` whose `T` accepts every kind declares `` add(`own T x) ``. A `List<Money>` and a
-  `List<Socket>` are ordinary lists with every operation. A `List<Transaction>` accepts any `Transaction`, is itself
-  must-consume, and has no `clear`.
-* Generic code cannot call a consuming operation, because it does not know the type it holds. Elements are consumed by
+  removal) exist only when the element type is `MAY` (see [Type parameters](#type-parameters)).
+* If a block fails while it owns the container, every remaining element's default end runs.
+* For example, a `List<T>` whose `T` is `UNKNOWN` declares `` add(`own x: T) ``. A `List<Money>` and a `List<Socket>`
+  are ordinary lists with every operation. A `List<Transaction>` accepts any `Transaction`, is itself `MUST`, and has
+  no `clear`.
+* Generic code cannot call a named ending vajram, because it does not know the type it holds. Elements are ended by
   code that knows their type, typically while draining:
 
 ```keka
 for tx in drain(shardTxs) { tx.commit(); }     // syntax undecided
 ```
-
-##### Implementations that opt out
-
-* Must-consume is declared on the model, and every implementation inherits it, so code written against the model is
-  always checked.
-* An implementation may opt out (syntax undecided), for example an in-memory fake used in tests. A value whose static
-  type is that implementation (`Transaction#InMemory`) carries no obligation.
-* Using such a value as the model type (passing it to an input of type `Transaction`, returning it as one, or storing
-  it where one is expected) moves it, and the obligation starts there. Borrowing it as the model type moves nothing.
-* A value of the model type cannot be used as the implementation type: that would drop the obligation.
 
 ### Memory model
 
@@ -398,8 +392,8 @@ An input's declaration says how the callee receives it:
 | `x: T`  | Immutable borrow. This is the default. |
 | `x: *T` | Mutable borrow.                        |
 
-The one exception is an input of a [must-consume](#must-consume-types) type, which may take the value over instead
-of borrowing it.
+The one exception is an `` `own `` input of an object type, which takes the value over instead of borrowing it (see
+[Explicit end](#owners)).
 
 * **A borrow lasts the call.** Every dependency call completes before the vajram that made it, so a borrow is valid for
   the callee's whole run, across every await in it. Data that refers to borrowed data follows the
@@ -420,9 +414,9 @@ of borrowing it.
 #### Moves
 
 Data moves outward, into a vajram's output and into containers. The compiler decides when data moves; the developer
-never writes a move. (Values of [must-consume](#must-consume-types) types follow additional rules.)
+never writes a move. (Values of `` `explicitEnd(MUST) `` models follow additional rules: see [Explicit end](#explicit-end).)
 
-* A resolver or the `out` block may move a facet only if the move is provably its last use. "Last" is decided by the
+* A resolver or the output block may move a facet only if the move is provably its last use. "Last" is decided by the
   facet graph, not by source order: if any other reader of the facet is concurrent with the move, or ordered after it,
   it is a compile error.
 * The compiler tracks whether each facet is moved, not moved, or maybe moved (for example when a resolver moves it on
@@ -444,7 +438,7 @@ never writes a move. (Values of [must-consume](#must-consume-types) types follow
   run it again (for example to re-validate) or skip it (for example on `copy`). An object model's `start` may have
   effects, and runs exactly once per value.
 * `start` may be soon (`~`) and may use injection. Constructing a value whose model has a soon `start` is a dependency
-  call, so it can only happen in a facet declaration, not inside a resolver or `out` logic.
+  call, so it can only happen in a facet declaration, not inside a resolver or output logic.
 * **When `start` fails.** `start` follows the normal [errability](#errability) rules: a soon `start` is always errable,
   and a `now` `start` is errable only when declared with `?`. If it fails, no value exists, no `end` runs for it, and
   the constructing code handles or propagates the error as it would a dependency's error.
@@ -458,24 +452,50 @@ never writes a move. (Values of [must-consume](#must-consume-types) types follow
 
 #### End of life
 
-* An object model may declare an `end` vajram (syntax undecided). Value models cannot. `end` releases what the value
-  holds: it closes a socket, rolls back a transaction, or returns a connection to its pool.
-* **Only the runtime calls `start` and `end`.** Calling either from user code is a compile error. `end` receives its
-  value as a mutable borrow. After `end` returns, the runtime ends the value's fields, in reverse declaration order.
-* **When `end` runs.** `end` runs at the value's safe point: when no holder can reach it any more (see
-  [Freeing](#freeing)). So no code can use a value after its end. For example, removing a socket from a pool does not
-  end it while a request still refers to it; it ends when the last holder lets go.
-* **`end` is deterministic in both memory modes.** It runs exactly at the safe point, in GC mode too. Only freeing the
+An object model may declare **ending vajrams** in its [body](#model-operations), with `end` (or `end*`) in place of
+`vj`. Value models cannot. An ending vajram releases what the value holds: it closes a socket, commits or rolls back a
+transaction, or returns a connection to its pool.
+
+```keka
+`obj `explicitEnd(MUST)
+model Transaction(id: string; account: string) {
+  end* commit(): void~<CommitFailed> { ... }       // named ending vajrams: called explicitly
+  end* rollback(reason: string): void~ { ... }
+  end* ~{ ... }                                     // the default end: called only by the runtime
+}
+```
+
+* **Named ending vajrams** are named by the developer, may take inputs, and are called explicitly by the value's owner
+  (see [Ending vajrams and ownership](#ending-vajrams-and-ownership)). After one runs, the value is ended.
+* **The default end** has no name, no inputs and no output type: `end { ... }`, with `*` for an effect and `~{` or
+  `~~{` for its completion, like output logic. A model has at most one. If it declares none, its default end does
+  nothing.
+* **Only the runtime calls the default end** (and `start`). Calling it from user code is not possible, since it has no
+  name. It receives its value as a mutable borrow.
+* **Error domain.** The default end's error domain is inferred, as for a vajram that is not `public`. A `public` model
+  declares it: `` end* ~<Disconnected, Timeout>{ ... } ``.
+* **When the default end runs.**
+    * On a **failure path**, for every value that has not been ended.
+    * At **end of life**, for an `` `explicitEnd(MAY) `` value that was not ended explicitly: at the value's safe
+      point, when no holder can reach it any more (see [Freeing](#freeing)). So no code can use a value after its end.
+      For example, removing a socket from a pool does not end it while a request still refers to it; it ends when the
+      last holder lets go.
+    * Never for a value that was ended by a named ending vajram, even when that ending vajram failed.
+* After any ending vajram returns, the runtime ends the value's fields with their default ends, in reverse declaration
+  order.
+* **Ending is deterministic in both memory modes.** It runs exactly at the safe point, in GC mode too. Only freeing the
   value's memory may be deferred in GC mode, so a socket closes, a lock is released and a transaction rolls back at
-  the same point in either mode.
-* A variable or facet holds its value until its block ends, even after its last use, so a value with an `end` is never
-  [freed early](#freeing). For example, a lock guard that is never used after it is taken still holds the lock until
-  its block ends. To end a value early, create it in a smaller block or a child vajram.
-* For a [must-consume](#must-consume-types) model, `end` runs only on failure paths. On normal paths the value is
-  ended by one of its consuming operations, after which `end` does not run.
+  the same point in either mode. Freeing happens after the value has ended.
+* A variable or facet holds its value until its block ends, even after its last use, so a value with ending vajrams
+  is never [freed early](#freeing). For example, a lock guard that is never used after it is taken still holds the
+  lock until its block ends. To end a value early, end it explicitly, or create it in a smaller block or a child
+  vajram.
+* **Completion.** A block cannot hand over its output before the default ends that run at its end have completed,
+  since their failure fails the block. So a vajram that owns, at its end, a value whose default end is soon (`~`)
+  completes no earlier than soon. This is inferred like any other completion, and declared on `public` vajrams.
 * **Order.** Values end in reverse declaration order. A facet can only refer to facets declared before it, so a value
   always ends before the values it was built from (a transaction before its connection).
-* **Failure of `end`.** `end` follows the normal [errability](#errability) rules. If an `end` fails, the block fails,
+* **Failure of a default end.** It follows the normal [errability](#errability) rules. If it fails, the block fails,
   its error propagates to the caller, and the block's output is lost. The block's remaining values still end. The
   first error is the block's error; errors from later ends are attached to it as secondary errors and do not replace
   it.
@@ -489,10 +509,10 @@ or has an effect outside the program. A vajram is **not idempotent** if it makes
 its dependencies:
 
 * It takes a mutable borrow (`x: *T`): it changes its caller's data.
-* It has an external [effect](#effects) (`vajram*`), for example an HTTP POST, a database write, or publishing a
+* It has an external [effect](#effects) (`vj*`), for example an HTTP POST, a database write, or publishing a
   message.
-* It consumes a must-consume value it received through an `` `own `` input, for example commits a transaction. That
-  cannot be given back to its caller.
+* It ends a value it received through an `` `own `` input, for example commits a transaction. That cannot be given
+  back to its caller.
 * It depends on a vajram that makes a global mutation, unless that mutation is local to this vajram. For example, a
   dependency that appends to a list this vajram owns makes a local mutation here: a retry of this vajram creates the
   list again from scratch.
@@ -510,7 +530,7 @@ Refinements:
   compile error.
 * A vajram that is not idempotent is never deduped or cached: two identical calls to it both run.
 
-Effects are inferred, except where [Effects](#declaring-and-inferring-) requires `vajram*` to be written.
+Effects are inferred, except where [Effects](#declaring-and-inferring-) requires `vj*` to be written.
 
 Writes are not rolled back. If a callee fails after writing through a mutable borrow, the writes stay in the caller's
 data. A caller that handles the error (`T?`) must assume the data is partially written. A caller that propagates the
@@ -518,12 +538,12 @@ error fails too, so nothing reads the partial data.
 
 #### Open questions
 
-* Syntax for: the `` `own `` annotation's name, opting an implementation out
-  of must-consume, draining a container, the kinds a type parameter accepts, operations constrained on type
-  parameters, declaring named implementations, `start` and `end`, freezing, and blocks.
+* Syntax for: the `` `own `` annotation's name, draining a container, the kinds and `` `explicitEnd `` a type
+  parameter accepts, operations constrained on type parameters, naming user-declared implementations, `start`,
+  freezing, and blocks.
 * How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
   `start` again when a `*T` is frozen, or by allowing mutation only through the model's own operations).
-* Whether a scope that owns values with `end` methods may suspend across `~~`, and how a value with an `end` shared by a
+* Whether a scope that owns values with ending vajrams may suspend across `~~`, and how such a value shared by a
   whole vector of elements ends when some elements fail.
 * How the compiler determines retry safety and hedge safety.
 * Freeing memory before a long-lived scope ends, for structures whose contents churn (caches, registries, sessions).
@@ -563,7 +583,8 @@ model Money(amountMinor: int64; currency: string = "USD";)
 * **Construction and freezing.** Constructing a value runs its model's [`start`](#start). Freezing turns a mutable
   value into an immutable one. Different ways of
   building a model are written as [makers](KEKA_DESIGN_PATTERNS.md#makers).
-* **Kinds.** Every model is a value model or an object model, and an object model may also be must-consume. See
+* **Kinds.** Every model is a value model or an object model, and an object model may also require an
+  [explicit end](#explicit-end). See
   [Type system](#type-system).
 * Field types are primitives, other models, `List<T>`, `Set<T>`, `Map<K, V>`, and `T?`. A bare `T?` field holds a
   value or `nil` (absent); `T?<E>` can also hold an error of `E` (see
@@ -572,9 +593,80 @@ model Money(amountMinor: int64; currency: string = "USD";)
 * A model cannot contain itself through plain or errable fields; a `List`, `Set` or `Map` breaks the cycle.
 * `new Model(field = value; ...)` creates an instance. An omitted field takes its default, an omitted `T?` field is
   `nil`, and any other omitted field is a compile error. `new Model()` works when every field has a default.
+* A model says who may use it, and who may implement it, with `permit <usage> impl:<level>` after its fields, or
+  before a union's braces (see [Permissions](#permissions)):
+
+  ```keka
+  `val
+  model Order(id: string; amountMinor: int64)
+      permit public impl:package
+
+  `val `union
+  model Payment
+      permit public {
+    Card;
+    Upi;
+  }
+  ```
+
 * Model names are scoped to their package: they are unique within it and cannot match a vajram name in it. A model
   from another package is used through `import model Name from package;`.
 * A model can also be a [tagged union](#tagged-unions) of other models.
+
+#### Model operations
+
+A model declares the vajrams it defines, its **operations**, in a body after its fields:
+
+```keka
+`obj
+model Account(id: string; balance: int64)
+    permit public impl:package {
+  vj currentBalance(): int64 { balance }
+  vj* deposit(*this; amountMinor: int64): void { ... }
+  vj overdraftLimit(): int64;                          // no body: implementations provide it
+}
+
+acc.deposit(amountMinor = 150)
+```
+
+* **`this` is implicit**, and an immutable borrow of the value. An operation that mutates the value declares
+  `*this` as its first input, with no type. Fields are read by name.
+* An operation is called on a value: `acc.currentBalance()`. Its inputs bind as for any vajram.
+* **An operation without a body** is part of the model's contract: every implementation of the model provides it.
+* [Ending vajrams](#end-of-life) are operations declared with `end` (or `end*`). They take the value over, so they
+  write no `this`.
+* **Clause order.** Fields, then `impl`, then `permit`, then the body. A [union](#tagged-unions) lists its variants in
+  the body first, then its operations.
+* Operations of a model that implements another model, declared in a separate block or file (as Rust's `impl` blocks
+  are), are a [candidate feature](#separate-implementation-blocks).
+
+#### Models implementing models
+
+A model may implement another model with `impl`. It is then a subtype of that model.
+
+```keka
+`val
+model Order(id: string; amountMinor: int64; items: List<Item>)
+    permit public impl:package
+
+`val
+model StoredOrder(id: string; amountMinor: int64; items: List<Item>; version: int64)
+    impl Order
+    permit module impl:(PgOrder, InMemoryOrder)
+
+`val
+model PgOrder(id: string; amountMinor: int64; items: List<Item>; version: int64; rowId: int64)
+    impl StoredOrder
+    permit package
+```
+
+* **An implementation repeats its model's fields**, and may add its own (`version`, `rowId`), as a vajram
+  implementation repeats its [trait's](#vajram-trait) signature.
+* It has its model's kind and `` `explicitEnd `` (see [Implementations](#implementations)), provides every operation
+  of the model that has no body, and may add operations, including ending vajrams.
+* **Permission.** The model's `impl:` permission must allow the implementation. Only the direct parent is checked:
+  `PgOrder` needs `StoredOrder`'s permission, not `Order`'s.
+* Subtyping is transitive: a `PgOrder` can be used wherever a `StoredOrder` or an `Order` is expected.
 
 ### Tagged unions
 
@@ -637,7 +729,7 @@ There are no enums. A union whose variants have no fields serves as one.
 * A union declares `` `val `` or `` `obj `` like any other model (see [Kinds of models](#kinds-of-models)).
     * A value union may have only value-model variants.
     * An object union may mix value and object variants. The union's value has identity.
-    * A union with a must-consume variant must itself be `` `MustConsume ``.
+    * A union with an `` `explicitEnd(MUST) `` variant must itself be `` `explicitEnd(MUST) ``.
 * **Equality.** Two values of a value union are `same` when they are the same variant and that variant's values are
   `same`. An object union compares by identity. Unless the union declares its own `eq`, two values are `eq` when they
   are the same variant and that variant's values are `eq`. A union is hashable when all its variants are.
@@ -657,29 +749,71 @@ There are no enums. A union whose variants have no fields serves as one.
 
 ### Vajram injections
 
-### Vajram permissions
+### Permissions
 
-`permit callers` says who may call a vajram:
+A vajram, a trait or a model says who may use it with a `permit` clause, the last clause before its body:
 
-| Level     | Who may call it                                    |
-|-----------|----------------------------------------------------|
-| `private` | Sibling vajrams in the same file                   |
-| `package` | Any vajram in the same package. **The default.**   |
-| `module`  | Any vajram in the same compilation unit            |
-| `public`  | Any vajram, including from other compilation units |
-
-```keka
-vajram* insertStatement(statement: Statement) out StatementId~ permit callers module { ... }
-vajram showFeed(viewerId: string) out string~ permit callers `outsideProcess public { ... }
+```
+permit <usage> [impl:<level>]
 ```
 
-* Without a `permit callers` clause, a vajram is `package`.
-* Instead of a level, a vajram may name the vajrams allowed to call it: `permit callers checkout, refund`. They must be
-  in the same compilation unit.
-* A vajram annotated `` `outsideProcess `` is called from outside the program, so it must be `public`.
-* Calling a vajram that does not permit the caller is a compile error, whether the call is a dependency or an
-  [inline call](#calling-vajrams-from-logic-blocks).
+* **Usage**, the first level, unlabeled: who may import and use the element. For a vajram or a trait, that is calling
+  it, as a dependency or [inline](#calling-vajrams-from-logic-blocks). For a model, it is naming its type and using its
+  values.
+* **`impl:`**, only on a [trait](#vajram-trait) or a [model](#models): who may implement it.
+* Other labels, specific to a kind of element, may be added later. Labels are contextual: they are words only inside
+  `permit`.
+
+| Level     | Who                                                |
+|-----------|----------------------------------------------------|
+| `private` | Elements in the same file                          |
+| `package` | Elements in the same package                       |
+| `module`  | Elements in the same compilation unit              |
+| `public`  | Any element, including from other compilation units |
+
+Instead of a level, a list of the elements allowed, in parentheses: `permit (checkout, refund)`,
+`impl:(insertTrustPg, insertTrustMem)`. They must be in the same compilation unit.
+
+```keka
+vj greet(name: string): string permit package {
+  "Hi " + name
+}
+
+vj* insertStatement(statement: Statement): StatementId~
+    inject (db: StatementDb)
+    permit package {
+  ...
+}
+
+vj headFile(numChars: int32; filePath: string): string~<>
+    inject (console: ConsoleWriter)
+    permit `outsideProcess public {
+  ...
+}
+
+vj* chargeCard(payment: Payment): Receipt~<Declined>
+    permit (checkout, refund) {
+  ...
+}
+
+trait vj* insertTrust(row: TrustRow): TrustId~<StoreError>
+    permit public impl:module;
+
+`val
+model Order(id: string; amountMinor: int64)
+    permit public impl:package
+```
+
+* **Defaults.** Usage defaults to `module`. `impl:` defaults to `package`.
+* A vajram whose usage is `` `outsideProcess public `` is called from outside the program. `` `outsideProcess `` is
+  allowed only on `public`.
+* Using an element that does not permit the user is a compile error. Implementing a trait or a model that does not
+  permit the implementer is a compile error.
 * Whether a vajram is `public` also decides whether its [effects](#effects) must be declared or can be inferred.
+* Restricting how a model is constructed needs no label: makers and [`start`](#start) are vajrams, with their own
+  `permit`.
+* **Layout.** A short signature stays on one line. Otherwise each clause after the output type (`impl`, `inject`,
+  `permit`) goes on its own line, indented four spaces, and the body is indented two.
 
 ### The dependency Facet
 
@@ -704,36 +838,175 @@ limits of [calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks
 
 ### Vajram trait
 
+A **vajram trait** is a vajram's signature without a body: a contract that other vajrams implement. Callers depend on
+the trait; which implementation runs is chosen by a [binding](#bindings), not by the caller. A trait is the way to
+put IO behind a contract (a store, a client) and swap it for a fake in tests.
+
+```keka
+trait vj* insertTrust(row: TrustRow): TrustId~<StoreError>
+    permit public impl:module;
+trait vj selectLatestTrust(raterId: string; topicId: string): TrustRow~<StoreError>;
+
+vj* insertTrustPg(row: TrustRow): TrustId~<StoreError> impl insertTrust inject (db: PgPool) { ... }
+
+// completes now, and never fails
+vj* insertTrustMem(row: TrustRow): TrustId impl insertTrust inject (db: InMemoryTrust) { ... }
+
+vj* setTrust(...): void~ {
+  id: TrustId = insertTrust(row = ...);        // calls whichever implementation is bound
+  ...
+}
+```
+
+**A trait is one vajram**, declared with the `trait` keyword. It has no injections, facets, or output logic, and ends
+with `;`. A group of related
+operations (the four operations of a store) is a group of traits, usually in one package, and a binding swaps them
+together.
+
+#### The trait's contract
+
+Everything in a trait's signature is part of its contract, and is declared, never inferred:
+
+* **Inputs**: names, types, order, and their markers (`*T`, `` `own ``, `` `batched ``).
+* **Output**: its type, its [completion](#vajram-output-completion) (`~`, `~~`), and its
+  [error domain](#error-domains). A bare `T?` means `<>`; a bare `T~` or `T~~` is a compile error, as for a `public`
+  vajram (see [Errability](#errability)).
+* **Effect level**: `vj*`, `` `idempotent `` and `` `pure `` are written on the trait (see [Effects](#effects)).
+  A trait without `*` only reads.
+* **How inputs are bound**: by name (`;`) or by position (`,`).
+* **Permissions**: `permit <usage> impl:<level>` says who may call the trait, and who may implement it (see
+  [Permissions](#permissions)). Usage defaults to `module`, and `impl:` to `package`.
+
+#### Implementations
+
+A vajram implements a trait with an `impl` clause after its output: `impl insertTrust`. It is an ordinary vajram with
+a body.
+
+* **It repeats the trait's signature**, so the inputs and output can be read in its own file. The compiler checks it
+  against the trait.
+* **Inputs match exactly**: the same names, types, order and markers.
+* **The output type matches exactly.** An implementation may promise less than its trait, never more:
+
+  | Part of the signature | An implementation may                                          |
+  |-----------------------|-----------------------------------------------------------------|
+  | Completion            | Complete earlier: a `now` or `~` implementation of a `~~` trait |
+  | Error domain          | Declare a subset of the trait's domain                           |
+  | Effect level          | Have a lower level: pure, then reads, then an idempotent effect, then an effect |
+
+  An implementation cannot have an effect, or read, beyond what its trait declares. Its domain includes the errors of
+  its own delegation mode, which are in the trait's domain whenever the trait is `~` or `~~`.
+* **It adds its own injections.** A trait declares none. This is how an implementation gets its database client or
+  its in-memory state.
+* **It implements at most one trait.**
+* The trait's `impl:` permission must allow it, as its usage permission does for a call.
+* An implementation is also a vajram that can be called directly, subject to its own `permit`. Binding
+  calls it on the trait's behalf, whatever its `permit` says.
+
+#### Calling a trait
+
+* A trait is called like a vajram: as a [dependency](#the-dependency-facet), or
+  [inline](#calling-vajrams-from-logic-blocks) when it is `now` and has no effect.
+* The caller sees only the trait's signature. Its effect, completion and error domain are the trait's, whatever
+  implementation is bound.
+* The call checks the trait's usage permission. The [call path](#call-path) runs through the call site to the bound
+  implementation, as for a call to it directly. The implementation's injections are resolved as for a dependency.
+
+#### Bindings
+
+Which implementation a call to a trait runs is chosen by a **binding**. The syntax for declaring bindings is
+undecided. Their semantics:
+
+* **Static dispatch.** Bindings are chosen when a program is built, so a call to a trait compiles to a direct call to
+  its implementation. There is no runtime lookup.
+* **Every trait the program calls is bound exactly once.** A trait bound to no implementation, or to two, is a compile
+  error that names the trait and its implementations.
+* **Bindings are grouped**, so that a build can swap the traits of a store together (for example, every in-memory fake
+  for tests). An in-memory insert is then never paired with a Postgres select.
+
+#### Open questions
+
+* **Syntax for bindings**, and how a build selects them.
+* **Predicate dispatch**: choosing an implementation by matching on the inputs, as Krystal's dynamic predicate
+  dispatch does.
+* **Overriding a binding per test** at runtime, without rebuilding.
+* **Compilation units that call traits but do not build a program** (libraries): whether their calls stay open until a
+  program binds them.
+* **Generic traits**, once Keka has type parameters.
+* **Variance**: whether an implementation may return an implementation of the output's model (`Order#Json` for
+  `Order`).
+
 ### Vajram output
 
-The output block in enclosed in a set of `{}` with the prefixed with the keyword
-`out` and can have arbitrary logic which computes the output of the vajram. It can refer to any facet of the vajram
-including its inputs, injections and dependencies. The output block is the only code in a vajram which is allowed to
-exit the current execution thread - only in a non-blocking way (remember - no code in vajram lang can ever block). This
-act of exiting the current thread and returning a placeholder value is called "delegation" (This is analogous to the
-"CompletableFuture" in Java, and "Promise" in javascript). If the delegated computation is designed to finish within the
-current application lifetime, it is called a "soon" output depicted by a single
-`~` - this is called "sync delegation". If the delegated computation is designed to finish at a much later time and the
-computation could resume from them in a different applcation, it is called a "later" output depicated by two
-`~~` - this is called "async delegation". The output logic can call other vajrams only within the limits of
-[calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks).
+A vajram's body is its facets, followed by its **output logic**: everything after the last facet. A facet always
+starts with `name:`, so the output logic is where the body stops declaring facets.
+
+```keka
+vj greet(name: string): string { "Hi " + name }
+
+vj headFile(numChars: int32; filePath: string): string~<>
+    inject (console: ConsoleWriter)
+    permit `outsideProcess public {
+  fileContent: `local string = readFileAsString(path = filePath);     // a facet
+  console.println("Returning first " + numChars + " chars");          // output logic: a statement ends with ;
+  fileContent.first(numChars)                                         // the last expression is the output
+}
+```
+
+* **The output is the last expression** of the output logic, written without `;`. The same rule gives the value of
+  every block, such as an `if` arm. There is no `yield` and no `return`.
+* A vajram whose output is `void` ends with a statement or with an expression of type `void`.
+* `err new E(...);` ends the output logic with a failure, as it ends any block (see [Errors](#errors)).
+* The output logic can refer to any facet of the vajram, including its inputs, injections and dependencies. It can
+  call other vajrams only within the limits of [calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks).
 
 ### Output Logic Delegation mode
 
-The [output logic](#vajram-output) of a vajram can have exactly one of three delegation modes - NONE, SYNC, ASYNC.
-`out {}` implies NONE i.e the logic returns a now value,
-`out ~{}` implies SYNC i.e. the logic returns a soon value,
-`out ~~{}` implies ASYNC i.e. the logic returns a later value.
+The output logic is the only code in a vajram which is allowed to exit the current execution thread, only in a
+non-blocking way (no code in Keka ever blocks). This act of exiting the current thread and returning a placeholder
+value is called "delegation" (analogous to `CompletableFuture` in Java and `Promise` in JavaScript). The output logic
+has exactly one of three delegation modes:
+
+| Output logic         | Mode  | The logic itself returns                                                    |
+|----------------------|-------|-----------------------------------------------------------------------------|
+| Written directly     | NONE  | A now value                                                                 |
+| In `~{ ... }`        | SYNC  | A soon value: finished within the current application's lifetime            |
+| In `~~{ ... }`       | ASYNC | A later value: possibly much later, and possibly resumed in another process |
+
+```keka
+vj fetchAndLog(id: string): User~ inject (db: UserDb) {
+  ~{
+    log.info("fetching " + id);
+    db.fetch(id)
+  }
+}
+```
+
+* **`~` on the output type and `~{` on the logic mean different things.** `: T~` says that the vajram responds soon.
+  That is true whenever anything it waits for is soon, even when its own output logic is now: a vajram with a soon
+  dependency and output logic written directly is `: T~`. `~{` says that the output logic itself returns soon. So
+  `~{` requires `: T~` (and `~~{` requires `: T~~`), but not the other way round.
+* **Delegating to another vajram.** When the output logic is a single vajram call, the output is delegated to that
+  vajram: it may be soon or later, may have an effect, and may be skipped with `` `skipIf `` (to be revisited).
+  Otherwise, a call in the output logic is an inline call, with the limits of inline calls.
+
+```keka
+vj getAvailableProductDetails(productId: string): string~ {
+  isAvailable: bool = isProductAvailable(productId = productId);
+  getProductDetails(productId = productId)
+      `skipIf(reason = "Product is not available.")
+      { isAvailable eq false }
+}
+```
 
 ### Vajram output completion
 
-A vajram's `out` type says when its output is available. The number of `~` is how long a caller may have to wait:
+A vajram's output type says when its output is available. The number of `~` is how long a caller may have to wait:
 
-| Declaration | Completion                       |
-|-------------|----------------------------------|
-| `out T`     | **now**: the output is available immediately. The default. |
-| `out T~`    | **soon**: within the current application's lifetime. |
-| `out T~~`   | **later**: possibly much later, and possibly in another process. |
+| Declaration    | Completion                                                       |
+|----------------|------------------------------------------------------------------|
+| `vj f(...): T`   | **now**: the output is available immediately. The default.       |
+| `vj f(...): T~`  | **soon**: within the current application's lifetime.             |
+| `vj f(...): T~~` | **later**: possibly much later, and possibly in another process. |
 
 There is no `` `now `` annotation: writing one is a compile error, since now is the default.
 
@@ -744,11 +1017,11 @@ vajram cannot depend on a `~~` vajram. A mismatch is a compile error, which name
 
 Every block of code is an anonymous vajram that can compute a value (syntax undecided).
 
-* A block is a [scope](#scopes). Data it creates belongs to it, and values with [`end` methods](#end-of-life) end when
-  the block ends.
+* A block is a [scope](#scopes). Data it creates belongs to it, and values with [ending vajrams](#end-of-life) that are
+  not ended explicitly end when the block ends.
 * Enclosing code handles a block's failure the same way it handles a dependency's. If it declares the block's value
-  errable (`T?`), it receives the error as a value instead of failing. This includes the failure of an `end` method of
-  a value the block owns. So a side effect whose failure may be ignored does not need a separate named vajram.
+  errable (`T?`), it receives the error as a value instead of failing. This includes the failure of a default end of a
+  value the block owns. So a side effect whose failure may be ignored does not need a separate named vajram.
 
 ### Operators
 
@@ -789,7 +1062,7 @@ vajram for the types of `a` and `b`. A vajram declares the operator it implement
 
 ```keka
 `operator(add)
-vajram addMoney(a: Money, b: Money) out Money? { ... }   // errable: the currencies may differ
+vj addMoney(a: Money, b: Money): Money? { ... }   // errable: the currencies may differ
 ```
 
 * The compiler picks the operator vajram whose inputs match the operands' types exactly. Since there are no implicit
@@ -811,10 +1084,10 @@ There are two equalities:
 
 ```keka
 `pure `operator(eq)
-vajram moneyEq(a: Money, b: Money) out bool { ... }     // 100 paise eq 1 rupee
+vj moneyEq(a: Money, b: Money): bool { ... }     // 100 paise eq 1 rupee
 
 `pure `operator(hash)
-vajram moneyHash(m: Money) out int64 { ... }
+vj moneyHash(m: Money): int64 { ... }
 ```
 
 | Operands                      | `same`                                       | `eq`                                         |
@@ -864,7 +1137,7 @@ area: float64 = if (shape isa
 ```
 
 * **Form.** `if (` is followed by one or more arms, `condition) { block }`, and then, where required, by
-  `else { block }`. A block is a logic block: statements, then the value it yields.
+  `else { block }`. A block is a logic block: statements, then the value it gives, its last expression.
 * `if`, `isa` and `else` are keywords.
 * **One arm.** The condition is any `bool` expression: `if (rating ge 0 and rating le 10) { ... } else { ... }`.
 * **Several arms.** The first condition is `subject op operand`, and each later arm gives only a new operand for the
@@ -873,14 +1146,17 @@ area: float64 = if (shape isa
   error: in `if (a and v ge 8) { ... } 4) ...`, the top-level operator is `and`.
 * **Evaluation.** The subject is evaluated once. Arms are tried in order, and an arm's operand is evaluated only when
   that arm is tried. Only the chosen block runs.
-* **`isa` arms.** With `isa`, each arm is written like a declaration, name first:
+* **`isa` arms.** With `isa`, an arm names a type, and may bind the matched value, written like a declaration, name
+  first:
+    * `Unknown)` matches the variant `Unknown` without binding it.
     * `c: Circle)` matches the variant `Circle` and binds it: `c` is an immutable borrow of the variant's value,
-      visible only in that arm's block.
-    * `_: Unknown)` matches without binding. An unused binding must be written `_`.
+      visible only in that arm's block. An unused binding is a compile error: write the type alone.
     * `p: Payment)` names a union flattened into the subject's union, and matches all of its variants.
-    * `v)` and `_)`, with no type, are a catch-all: they match every variant the arms before them did not. `v`'s type
-      is the union of those variants. A catch-all is the last arm, and makes the `if` exhaustive.
-    * Binding a variant with no fields (other than to `_`), or binding with `not isa`, is a compile error.
+    * `_)` is a catch-all: it matches every variant the arms before it did not. `v: _)` does the same and binds the
+      value: `v`'s type is the union of those variants. A catch-all is the last arm, and makes the `if` exhaustive.
+    * So a bare name in an arm is always a type, and `_` always stands for "every remaining type". A misspelled type
+      is a compile error, never a catch-all.
+    * Binding a variant with no fields, or binding with `not isa`, is a compile error.
 * **`else` is required** unless the `if` is exhaustive, also when the `if`'s value is not used (a guard is written
   `if (amount lt 0) { err new Negative(amount = amount); } else { }`). An `if` is exhaustive only when its operator
   is `isa` (not negated) and its arms cover every variant of the subject, or it has a catch-all. Then `else` would never run, so writing it is a compile
@@ -894,9 +1170,9 @@ area: float64 = if (shape isa
   [Handling errors with `if`](#handling-errors-with-if). Without the `?`, an errable subject is a compile error.
 * **Failure.** An `err` statement in a block fails the element, so the vajram must be errable. It cannot be in a
   dependency's resolver (as for integer arithmetic, see [Integer arithmetic in resolvers](#integer-arithmetic-in-resolvers)).
-* **Must-consume values.** `isa` only borrows the subject. A binding cannot move a must-consume value out of the
-  union. Every arm must leave each must-consume value in the same state (see [Paths](#paths)).
-* `if` can be used wherever an expression can: in fields, resolvers and `out` blocks.
+* **Values that must be ended.** `isa` only borrows the subject. A binding cannot move an `` `explicitEnd(MUST) ``
+  value out of the union. Every arm must leave each such value in the same state (see [Paths](#paths)).
+* `if` can be used wherever an expression can: in fields, resolvers and output blocks.
 
 #### `isa`
 
@@ -917,13 +1193,13 @@ output. Every vajram is at one of three levels:
 |------------|----------------------------------------------------------------------|---------------------------------|--------------------------------------------|
 | **Pure**   | Deterministic, and no effect: the same inputs always give the same output | `` `pure ``                | `max`, `round`, formatting, validation      |
 | **Reads**  | No effect, but the output may depend on external state. **The default.** | Nothing                     | A database select, an HTTP GET, the clock   |
-| **Effect** | Changes state outside its scope                                      | `vajram*` (inferred, see below) | An insert, an HTTP POST, sending a message  |
+| **Effect** | Changes state outside its scope                                      | `vj*` (inferred, see below) | An insert, an HTTP POST, sending a message  |
 
 What is and is not an effect:
 
 * **Effects:** changing state outside the program (a database write, an HTTP POST, publishing a message, writing a
-  file); mutating data owned outside the vajram's scope through a mutable borrow; consuming a must-consume value
-  received through an `` `own `` input.
+  file); mutating data owned outside the vajram's scope through a mutable borrow; ending a value received through an
+  `` `own `` input.
 * **Not effects:** mutating data the vajram's own scope owns (a local mutation); reading external state; logging,
   metrics and tracing.
 * An effect is **idempotent** if applying it twice leaves the same state as applying it once: an upsert by key, a
@@ -932,23 +1208,23 @@ What is and is not an effect:
   on one with a mutable input, since mutation is never idempotent.
 
 ```keka
-vajram* insertStatement(statement: Statement) out StatementId~ inject (db: StatementDb) { ... }
+vj* insertStatement(statement: Statement): StatementId~ inject (db: StatementDb) { ... }
 
 `idempotent
-vajram* upsertTrust(row: TrustRow) out void~ inject (db: TrustDb) { ... }
+vj* upsertTrust(row: TrustRow): void~ inject (db: TrustDb) { ... }
 
 `pure
-vajram addMoney(a: Money, b: Money) out Money? { ... }
+vj addMoney(a: Money, b: Money): Money? { ... }
 ```
 
 #### Declaring and inferring `*`
 
-`vajram*` marks a vajram that has an effect. `*` means mutation throughout the language: `x: *T` is a mutable value,
-`x = *items` lends one mutably, and `vajram*` mutates state outside its scope.
+`vj*` marks a vajram that has an effect. `*` means mutation throughout the language: `x: *T` is a mutable value,
+`x = *items` lends one mutably, and `vj*` mutates state outside its scope.
 
 | Source of the effect                                                   | `*`                                                            |
 |------------------------------------------------------------------------|----------------------------------------------------------------|
-| A mutable input (`x: *T`) or a consumed `` `own `` input                | Inferred: it is visible in the signature                       |
+| A mutable input (`x: *T`) or an `` `own `` input that it ends           | Inferred: it is visible in the signature                       |
 | A dependency on a vajram with an effect, in a vajram that is not `public` | Inferred: every caller is compiled together with the body    |
 | A dependency on a vajram with an effect, in a `public` vajram          | **Required.** Callers in other compilation units read only the signature |
 | A [vajram trait](#vajram-trait)                                        | **Required.** It is part of the trait's contract              |
@@ -973,7 +1249,7 @@ See also [Idempotency](#idempotency), which covers retry safety in more detail.
 
 ### Calling vajrams from logic blocks
 
-A resolver, a field or an `out` block may call a vajram as an expression, within these limits:
+A resolver, a field or an output block may call a vajram as an expression, within these limits:
 
 * **Only `now` vajrams.** Logic blocks never wait, so they cannot call a soon (`~`) or later (`~~`) vajram.
 * **No fanout.** An inline call is a single call. To call a vajram once per element of a list, use a fanout dependency.
@@ -981,34 +1257,30 @@ A resolver, a field or an `out` block may call a vajram as an expression, within
   where they are ordered, checked and retried safely.
 * **No recursion.** A cycle of inline calls is a compile error. (Recursion is
   [GAP-18](KEKA_GAPS.md).)
-* **Errable callees.** Calling an errable now vajram (`out T?`) gives a `T?` value. Handled in the expression (for
+* **Errable callees.** Calling an errable now vajram (`: T?`) gives a `T?` value. Handled in the expression (for
   example with `?default(...)`), or it fails the element, which only an errable vajram allows.
 * **Permissions** apply as for a dependency, and an inline call extends the [call path](#call-path) through its call
   site. The callee's injections are resolved as for a dependency.
 
-**Arguments** are bound to inputs by name, by default:
+**Arguments.** How a vajram binds its inputs is decided by the separator in its declaration, and its calls use the
+same separator:
 
-```keka
-{ greeting(name = user; formal = true) }
-```
+| Declaration                              | Binding     | Call                                  |
+|------------------------------------------|-------------|---------------------------------------|
+| `vj greeting(name: string; formal: bool)` | By name     | `greeting(name = user; formal = true)` |
+| `vj max(a: int64, b: int64)`             | By position | `max(1, score)`                       |
+| `vj abs(x: int64,)`                      | By position | `abs(score)`                          |
+| `vj abs(x: int64)`                       | By name     | `abs(x = score)`                      |
 
-A vajram can instead bind its inputs by position, declared with `` `bindInputsBy(POS) ``. Every caller then passes
-its arguments in declared input order, and that order becomes part of the vajram's contract:
-
-```keka
-`pure `bindInputsBy(POS)
-vajram max(a: int64, b: int64) out int64 { ... }
-
-{ max(1, score) }
-```
-
+* `;` declares inputs bound by name, and `,` inputs bound by position. A vajram uses one or the other. A vajram with one
+  input binds it by name, unless the input is followed by `,`.
+* For a positional vajram, the order of its inputs is part of its contract.
 * How arguments are bound is declared by the callee, not chosen by the caller, so every call to a vajram looks the
   same. Calling a vajram by position when it binds by name, or the other way round, is a compile error.
-* A call never mixes the two. Named arguments are separated by `;`, positional ones by `,`. (Mixing would mainly
-  serve inputs with default values, which vajram inputs do not have.)
+* A call never mixes the two. (Mixing would mainly serve inputs with default values, which vajram inputs do not have.)
 * A positional call passes exactly one argument per input.
-* **Bare calls are vajram calls.** In a logic block, a bare `f(...)` always calls a vajram. Code in the target
-  language is reachable only as a method call: `x.f(...)`.
+* **Bare calls are vajram calls.** In a logic block, a bare `f(...)` calls a vajram, or a [lambda](#lambdas) held by a
+  local, facet or input named `f`. Code in the target language is reachable only as a method call: `x.f(...)`.
 * Dependency invocations bind by name, as described in [The dependency Facet](#the-dependency-facet). How a vajram
   that binds by position is called as a dependency is not yet defined.
 
@@ -1016,14 +1288,82 @@ vajram max(a: int64, b: int64) out int64 { ... }
 position, lowered directly to native operations. They work on any numeric type, with both arguments of the same type.
 Only system vajrams can be polymorphic like this until Keka has generics.
 
+### Lambdas
+
+A **lambda** is a vajram without a name, written where it is used:
+
+```keka
+adults: List<User> = users.filter(vj (u) { u.age ge 18 });
+total: int64 = prices.fold(0, vj (sum, p) { sum + p.amountMinor });
+v: Value = cache.getOr(key, vj { compute(key = key) });
+typed: List<User> = users.filter(vj (u: User): bool { u.age ge 18 });
+
+vj* tally(items: List<Item>; counter: *Counter): void {
+  items.forEach(vj* (i) { counter.n = counter.n + i.qty })
+}
+```
+
+**Syntax.**
+
+* `vj (inputs) { body }`: a named vajram's declaration without the name. The output type may be written before the
+  body (`vj (u: User): bool { ... }`) and is otherwise inferred.
+* `vj { body }` takes no inputs. It is a function, unlike a bare block `{ ... }`, which runs where it is written.
+* `vj*` marks a lambda that mutates what it captures (see below).
+* Input types are inferred from where the lambda is used, and may be written. Parentheses are always written, even
+  for one input.
+* The body is logic-block code: it is `now`, has no facets, and may call only `now` vajrams without effects, inline
+  (see [Calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks)). Its value is its last expression.
+
+**Function types** are written like a lambda's declaration: `vj (u: User): bool`, `vj* (row: Row, index: int32): void`.
+
+* A function value is always called by position, so its inputs are separated by `,`: `pred(u)`, `onRow(r, i)`. The
+  names in a function type document the inputs; a lambda chooses its own names for them.
+* Only a vajram that binds by position can be passed where a function type is expected: `users.filter(isAdult)`
+  needs `vj isAdult(u: User,): bool`.
+* A local, a facet or an input may have a function type. A model field, a container element, or an output may hold an
+  [escaping](#escaping-lambdas) lambda.
+* Lambdas have no kind: neither `` `val `` nor `` `obj `` applies to them.
+
+#### Capturing
+
+A lambda **captures** the variables of the enclosing code that its body uses. Captures are never declared: what a
+lambda captures, and how, follows from what it does with them and from whether it escapes.
+
+* **A lambda that does not escape** is only passed to calls, and called during them. It may capture anything,
+  including mutable borrows, and mutate what it captures:
+    * A lambda that captures `*x` is a mutable lend of `x` for the call it is passed to. Nothing else may use `x`
+      concurrently with that call, by the rules of [Borrows](#borrows).
+    * A lambda that captures a mutable borrow cannot be called concurrently, and cannot be passed to a fanout.
+    * Mutating a captured value that the enclosing vajram owns is a local mutation. Mutating a captured mutable input
+      is an effect of the enclosing vajram, as lending it would be.
+    * A lambda cannot take over (`` `own ``) a captured value, since it may be called any number of times.
+* An input of a function type is borrowed for the call, like any input: the callee may call it, but not store it.
+
+#### Escaping lambdas
+
+A lambda **escapes** when it is stored where it outlives the call that created it: in a model field, in a container,
+in an output, or in an `` `own `` input of a function type (`` listener: `own vj (e: Event): void ``), which lets the
+callee store it.
+
+* **An escaping lambda takes its captures over.** Every captured value is moved into the lambda. Using it in the
+  enclosing code afterwards is a compile error, which names the lambda.
+* **An escaping lambda never captures mutable state.** Capturing a mutable value, or a value that must be ended
+  ([explicit end](#explicit-end), since ending is a mutation), is a compile error. So is capturing a borrowed input,
+  which is not the enclosing vajram's to move: use `copy` first.
+* An escaping lambda may still receive mutable data as an input each time it is called:
+  `vj (state: *AppState, e: Event): void`. That is a borrow for each call, checked as usual.
+
+This is deliberate. Keka is a dataflow language: state is not shared with code that runs later. A listener that would
+mutate shared state is written as a dataflow instead (see [Streams](#streams), a candidate feature).
+
 ### Errability
 
-A vajram is *errable* if it declares its output as `out T?` (an errable now vajram) **or** its completion is `~`/`~~`
+A vajram is *errable* if it declares its output as `: T?` (an errable now vajram) **or** its completion is `~`/`~~`
 (soon or later). Work delegated outside the current thread can never be guaranteed to return a value, so every soon/later
 vajram is inherently errable, and an output type takes either `?` or `~`/`~~`, never both. Errability is never inferred
 from anything else.
 
-* A now vajram without `?` (`out T`) is non-errable. It has no local errors: an `err` statement in it is a compile error. It can
+* A now vajram without `?` (`: T`) is non-errable. It has no local errors: an `err` statement in it is a compile error. It can
   still fail with a [nonlocal error](#nonlocal-errors).
 * A non-errable vajram cannot have a dependency facet declared as a plain `T` on an errable vajram (or delegate its
   output to one) - it has no way to fail in turn. It must declare the facet `T?` and handle the error itself.
@@ -1064,7 +1404,7 @@ err StatementError {
 ```
 
 * An error model is always a value model, so `` `val `` is implied and not written. It compares by content, can be sent
-  over the wire, and can be stored across `~~`. `` `val ``, `` `obj `` or `` `MustConsume `` on an error model is a
+  over the wire, and can be stored across `~~`. `` `val ``, `` `obj `` or `` `explicitEnd `` on an error model is a
   compile error.
 * An error union (`` `union err ``) may only have error-model variants. Its inline variants are error models.
 * Error models are ordinary models in every other way: they can be fields, inputs and outputs, and are tested with
@@ -1081,10 +1421,10 @@ A vajram's *error domain* is the set of local errors it can fail with. It is wri
 errability marker:
 
 ```keka
-vajram commitStatement(id: string) out Statement?<StatementError> { ... }
-vajram fetchUser(id: string) out User~<NotFound, StatementError.TooLate> permit callers public { ... }
-vajram relay(id: string) out Blob~~<err> permit callers public { ... }   // open: any error
-vajram findUser(id: string) out User? permit callers public { ... }      // public now, bare: a value or nil
+vj commitStatement(id: string): Statement?<StatementError> { ... }
+vj fetchUser(id: string): User~<NotFound, StatementError.TooLate> permit public { ... }
+vj relay(id: string): Blob~~<err> permit public { ... }   // open: any error
+vj findUser(id: string): User? permit public { ... }      // public now, bare: a value or nil
 ```
 
 | Written           | Domain                                                                           |
@@ -1100,7 +1440,7 @@ vajram findUser(id: string) out User? permit callers public { ... }      // publ
 * A domain is part of the type, so it can be written wherever a `T?` is: `results: string?<NotFound>...`,
   `Call<_, User?<NotFound>>`, `Map<string, User?<NotFound, Unavailable>>`.
 * A long or often repeated list is written once as an error union and named in its place:
-  `` `union err AccountErrors { NotFound; StatementError; Frozen(); } ``, then `out Account~<AccountErrors>`.
+  `` `union err AccountErrors { NotFound; StatementError; Frozen(); } ``, then `: Account~<AccountErrors>`.
 * A domain is allowed only on an errable type (`?`, `~` or `~~`). It does not make a type errable: errability is still
   declared only by `?` or `~`/`~~`.
 * `err` is a keyword. It declares an error model, is the type of any error, opens the error arms of an
@@ -1115,7 +1455,7 @@ vajram findUser(id: string) out User? permit callers public { ... }      // publ
    A handled facet (`T?`) adds nothing, unless its error is raised again.
 2. **Its completion's errors:** a soon or later vajram adds the errors of its
    [delegation mode](#errors-added-by-delegation). They are never written, and are in the domain whatever is written:
-   `out T~<>` fails only with its delegation errors.
+   `: T~<>` fails only with its delegation errors.
 
 **Bare outputs.** A bare output means what is most common for its vajram:
 
@@ -1243,23 +1583,23 @@ msg: string = if (r? isa
   err {
     n: NotFound) { "no statement " + n.id }
     i: StatementError.Invalid) { i.field + ": " + i.reason }
-    _: StatementError.TooLate) { "too late" }
-    _: DeadlineExceeded) { "slow; try again" }
-    e) { err e; }                            // every other error
+    StatementError.TooLate) { "too late" }
+    DeadlineExceeded) { "slow; try again" }
+    e: _) { err e; }                         // every other error
   }
   s: Statement) { s.text }
   nil) { "" };
 ```
 
 * **Value arms** follow the [`isa` arms](#conditionals-if) rules. `s: Statement)` matches the value; when `T` is a
-  union, value arms name its variants. `v)` with no type takes the whole value, of type `T`.
+  union, value arms name its variants. `v: _)` takes the whole value, of type `T`.
 * **The `err` group** holds the error arms, written the same way: `n: NotFound)` binds an error of that model,
-  `_: TooLate)` matches without binding, `e)` and `_)` are a catch-all for every error the arms before them did not
-  name, local or nonlocal. A catch-all's binding has the union of those errors as its type, so `e) { err e; }`
+  `TooLate)` matches without binding, `_)` and `e: _)` are a catch-all for every error the arms before them did not
+  name, local or nonlocal. A catch-all's binding has the union of those errors as its type, so `e: _) { err e; }`
   raises exactly the remaining domain again. A named model is a variant of the subject's domain, a union flattened into
   it (`e: StatementError)`), or a nonlocal error. An `if` has at most one `err` group.
 * **`nil)`** matches an absent value. `nil` is a keyword.
-* An unused binding must be written `_`, for values and errors alike.
+* A type alone matches without binding, for values and errors alike. An unused binding is a compile error.
 * **Exhaustiveness.** The `if` is exhaustive when it covers the value, every variant of the domain, and `nil`. The
   `err` group covers the domain when it names every variant or has a catch-all. Nonlocal errors are not needed for
   this; those not named propagate. An exhaustive `if` has no `else`. A non-exhaustive `if` handles in its `else`
@@ -1413,7 +1753,7 @@ through facet `f1` of `V1` and then facet `f2` of `V2`.
 ### Injection
 
 Injection is a first class construct in keka. A vajram can declare the values that it needs in the
-`inject ()` clause just after the [out clause](#vajram-output). But who computes the values of these injections? The
+`inject ()` clause just after its [output type](#vajram-output). But who computes the values of these injections? The
 answer is other vajrams. These vajrams which compute injectable values are called "providers". A vajram can provide a
 value in one of two ways:
 
@@ -1427,11 +1767,10 @@ A provider vajram is a vajram dedicated to computing a value that can be injecte
 Example:
 
 ```vajram
-   `provider vajram getDatabaseInstance() 
-      out `selector1`selector2 Database 
-      inject () {{
+   `provider vj getDatabaseInstance(): `selector1`selector2 Database
+      inject () {
       //Compute a return a database instance
-   }}  
+   }  
 ```
 
 A provider vajram MUST satisfy these conditions
@@ -1439,7 +1778,7 @@ A provider vajram MUST satisfy these conditions
 * The vajram must have the `` `provider `` annotation.
 * The [vajram graph delegation mode](#vajram-call-graph-delegation-mode) of the vajram must explicitly be set to none
   "NONE" (Ex:
-  `` `graphDelegationMode(NONE) vajram getValue()  ``). This means the vajram can only depend on other vajrams which
+  `` `graphDelegationMode(NONE) vj getValue()  ``). This means the vajram can only depend on other vajrams which
   also have NONE as their graph delegation mode.
 * The vajram must accept no inputs.
 * The vajram can have zero or more injections of its own.
@@ -1456,7 +1795,7 @@ Another way a value can be provided for injection is inside a vajram. A vajram c
 immediate and transitive dependencies at the point of dependency declaration. For example:
 
 ```vajram
-vajram computeValue(seed: int) out Result {
+vj computeValue(seed: int): Result {
   
   initialResult: Result = computeInitialResult(input = seed; `provider {
     initialStrategy: `selector1 Strategy = new ConservativeStrategy();
@@ -1468,9 +1807,7 @@ vajram computeValue(seed: int) out Result {
     yield finalStrategy
   });
   
-  out {
-    //compute and yield final output
-  }
+  //compute and return the final output: the last expression
 }
 ```
 
@@ -1672,7 +2009,7 @@ of a declaration:
 | Inline or out of line       | The developer: `T` or `` `p T ``                               | Yes                  |
 
 * `` `p T `` has the meaning of `T`: the same kind, equality (`` `p Money `` compares contents, `` `p Socket `` compares
-  identity), mutability and must-consume rules. It adds no identity and no aliasing.
+  identity), mutability and explicit-end rules. It adds no identity and no aliasing.
 * Unlike Rust's `Box`, it implies neither the heap nor a unique owner. A `` `p `` field may own its value or point at
   one owned by an enclosing scope, as the compiler decides for any container.
 * Serialization ignores it: `List<Card>` and ``List<`p Card>`` have the same wire form.
@@ -1737,7 +2074,7 @@ of a declaration:
 
 **Status:** candidate. Today integer `+`, `sub` and `mul` are rejected inside a dependency's resolver.
 
-* Integer `+`, `sub` and `mul` fail the element on overflow (see [Operators](#operators)). In a field or the `out`
+* Integer `+`, `sub` and `mul` fail the element on overflow (see [Operators](#operators)). In a field or the output
   block, a failure fails that element of the vajram. In a resolver it would have to fail the element *before* the
   dependency is called: the failed element would be left out of the batch passed to the dependency, and the vajram's
   output for that element would carry the error, as when a facet the resolver reads has failed.
@@ -1962,3 +2299,57 @@ through a `w List<Dog>` can be given a `w List<Animal>`.
 * Syntax for the guaranteed form (`w!` or an annotation on `w`) is undecided.
 * Without the guaranteed-write contract, the variance rule and shared commuting writes, `w` is only an `rw` with fewer
   abilities and should not be added.
+
+### Streams
+
+**Status:** candidate. The intended answer to the listener pattern: Keka does not let code that runs later share
+mutable state (see [Escaping lambdas](#escaping-lambdas)), so events are written as a dataflow instead.
+
+A **stream** is a fanout over time: a facet holding many values that arrive over time from one call, with a length that
+is not known in advance. Today's fanout facets (`T...`) are finite streams that come from many calls.
+
+```keka
+vj watchOrders(shop: string): Order...~ inject (queue: OrderQueue) {
+  ~{ queue.subscribe(shop) }
+}
+
+vj processOrders(shop: string): Summary~ {
+  orders: Order...~ = watchOrders(shop = shop);
+  receipts: Receipt...~ = ...chargeOrder(order =... orders);        // each element, as it arrives
+  emailed: void...~ = ...emailReceipt(receipt =... receipts);       // a pipeline
+  summary: Summary = receipts.fold(new Summary(count = 0; total = 0), vj (s, r) {
+    new Summary(count = s.count + 1; total = s.total + r.amountMinor)
+  });
+  summary                                                           // available when the stream ends
+}
+```
+
+* **Subscribing** is declaring a dependency on a stream facet, so who listens is written in the facet graph.
+* **A listener** is a fanout dependency over the stream.
+* **State across elements** belongs to the consuming vajram: a fold or a scan, whose lambda does not escape.
+* **Re-entrancy** (a listener that publishes another event) is a facet producing a new stream that another dependency
+  consumes. Facets cannot depend on later facets, so event cycles cannot be written.
+
+Open questions:
+
+* **Syntax**: `T...~` (and `T...~~`), or a `Stream<T>` model.
+* **Pull or push.** Pull (lazy, as in Kotlin Flow or Rust's `Stream`) gives backpressure without writing anything: a
+  producer runs only as far as its consumers ask.
+* **Several consumers of one stream**: whether each sees every element (multicast, buffered for the slowest), and
+  whether dedup makes two identical stream calls in a request share one stream.
+* **Order**: a fanout over a stream completes in completion order; folds and iterations run in arrival order. Whether
+  an ordered fanout is needed.
+* **Errors and termination**: an element's error (`T?...~`), a producer's failure ending the stream
+  (`Order...~<Disconnected>`), and cancelling the producer when a consumer stops early.
+* **Endless streams**: a vajram that consumes one never completes, so each element must be freed after its last use,
+  and long-running state is a scan (a stream of states) rather than a fold.
+* **Dynamic consumers** that cannot be listed in code, such as one per connected client: keyed routing (`groupBy`), or
+  a stream of streams.
+* **Durable streams** (`~~`) that resume in another process.
+
+### Separate implementation blocks
+
+**Status:** candidate. A model that implements another model declares the parent's operations in its own body (see
+[Model operations](#model-operations)). Declaring them instead in a separate block, possibly in another file, as Rust's
+`impl` blocks are, would let one model implement several contracts, and let an implementation be added without editing
+the model. Whether `impl` should be such a block, for models and for vajram traits, is to be discussed.
