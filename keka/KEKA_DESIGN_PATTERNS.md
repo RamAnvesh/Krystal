@@ -12,7 +12,7 @@ makers, one for each way of building it.
   it. Returning the value copies nothing: [destination passing](KEKA_LANGUAGE_SPEC.AI.md#scopes) allocates it directly in
   the caller's scope.
 * For an object model, a maker returns the constructed resource. For a
-  [`` `explicitEnd(MUST) ``](KEKA_LANGUAGE_SPEC.AI.md#explicit-end) model, returning it transfers ownership, and with
+  [`` `explicitEnd(Must) ``](KEKA_LANGUAGE_SPEC.AI.md#explicit-end) model, returning it transfers ownership, and with
   it the obligation to end it, to the caller.
 * A `` `obj `` maker can also return a configuration value instead, and let the caller construct the resource in its
   own block.
