@@ -50,12 +50,16 @@ vj* name(input1: Type1; input2: *Type2): Output~<Errors>
 * [Permissions](#permissions): `permit` is followed by a level (`private`, `package`, `module` or `public`), or by a
   list of the vajrams which are allowed to call it. A [vajram trait](#vajram-trait) also says who may implement it,
   with `impl:`.
-* The vajram body, in braces: zero or more facets, followed by the [output logic](#vajram-output).
+* The vajram body, in braces: zero or more facets, followed by the [output logic](#vajram-output): a block of its
+  own, or a single expression written directly.
   * Vajram dependency: a facet that declares that a vajram depends on another vajram's output, and assigns that
     output to a `dependency facet`, a variable which can be used elsewhere in the vajram.
-  * Output logic: everything after the last facet. Its last expression is the output. It is wrapped in `~{ ... }` or
-    `~~{ ... }` when the logic itself returns soon or later, and may be a single call to another vajram that the
-    output is [delegated](#output-logic-delegation-mode) to.
+  * [Unnamed facet](#vajram-output): an expression or an `err` statement written directly in the body, such as a log
+    line or a validation that fails the vajram.
+  * Output logic: the block that ends the body, `{ ... }`, or `~{ ... }` / `~~{ ... }` when the logic itself returns
+    soon or later. Its last expression is the output. Output logic that is a single expression may be written
+    directly instead, without the block. A single call to another vajram
+    [delegates](#output-logic-delegation-mode) the output to it.
 
 ### Annotations
 
@@ -246,7 +250,7 @@ vj finish(tx: `own Transaction; ok: bool): void~ { ... }         // takes it ove
 vj* transfer(...): void~ {
   tx: *Transaction = begin();                                    // owner
   _: void = debit(tx = *tx; amountMinor = 150);
-  tx.commit()                                                    // without this, a compile error
+  tx.commit()                                                // without this, a compile error
 }
 ```
 
@@ -937,8 +941,10 @@ undecided. Their semantics:
 
 ### Vajram output
 
-A vajram's body is its facets, followed by its **output logic**: everything after the last facet. A facet always
-starts with `name:`, so the output logic is where the body stops declaring facets.
+A vajram's body is its facets, followed by its **output logic** in a block of its own: `{ ... }` (now), `~{ ... }`
+(soon) or `~~{ ... }` (later). Output logic that is a single expression may be written directly after the facets
+instead: `{ "Hi " + name }` is `{{ "Hi " + name }}`, and a body with nothing after its facets has an empty output
+block.
 
 ```keka
 vj greet(name: string): string { "Hi " + name }
@@ -947,11 +953,30 @@ vj headFile(numChars: int32; filePath: string): string~<>
     inject (console: ConsoleWriter)
     permit `outsideProcess public {
   fileContent: `local string = readFileAsString(path = filePath);     // a facet
-  console.println("Returning first " + numChars + " chars");          // output logic: a statement ends with ;
-  fileContent.first(numChars)                                         // the last expression is the output
+  {
+    console.println("Returning first " + numChars + " chars");          // output logic: a statement ends with ;
+    fileContent.first(numChars)                                         // the last expression is the output
+  }
 }
 ```
 
+* **Facets and locals are told apart by where they are written.** Everything written directly in the body is a facet,
+  except the final output expression; a declaration inside the output block is a local. So a facet never silently
+  becomes a local, or a local a facet.
+* **Unnamed facets.** An expression or an `err` statement written directly in the body, followed by `;`, is a facet
+  without a name. Like every facet, it runs once the values it reads are ready, not in the order it is written. The
+  vajram completes only after all its facets have run, and its output fails for an input whose unnamed facet failed:
+
+  ```keka
+  vj checkout(cartId: string): Receipt~<_> inject (writer: ConsoleWriter) {
+    cart: Cart = loadCart(cartId = cartId);
+    writer.println("loaded cart " + cart.id);                    // runs once cart is ready
+    if (cart.items.isEmpty()) { err new EmptyCart(); } else { }; // fails the output for an empty cart
+    pay(cart = cart)
+  }
+  ```
+
+  Output logic that needs locals goes in the output block.
 * **The output is the last expression** of the output logic, written without `;`. The same rule gives the value of
   every block, such as an `if` arm. There is no `yield` and no `return`.
 * A vajram whose output is `void` ends with a statement or with an expression of type `void`.
@@ -968,7 +993,7 @@ has exactly one of three delegation modes:
 
 | Output logic         | Mode  | The logic itself returns                                                    |
 |----------------------|-------|-----------------------------------------------------------------------------|
-| Written directly     | NONE  | A now value                                                                 |
+| `{ ... }` or direct  | NONE  | A now value                                                                 |
 | In `~{ ... }`        | SYNC  | A soon value: finished within the current application's lifetime            |
 | In `~~{ ... }`       | ASYNC | A later value: possibly much later, and possibly resumed in another process |
 
@@ -983,11 +1008,12 @@ vj fetchAndLog(id: string): User~ inject (db: UserDb) {
 
 * **`~` on the output type and `~{` on the logic mean different things.** `: T~` says that the vajram responds soon.
   That is true whenever anything it waits for is soon, even when its own output logic is now: a vajram with a soon
-  dependency and output logic written directly is `: T~`. `~{` says that the output logic itself returns soon. So
+  dependency and output logic in a plain `{ ... }` is `: T~`. `~{` says that the output logic itself returns soon. So
   `~{` requires `: T~` (and `~~{` requires `: T~~`), but not the other way round.
-* **Delegating to another vajram.** When the output logic is a single vajram call, the output is delegated to that
-  vajram: it may be soon or later, may have an effect, and may be skipped with `` `skipIf `` (to be revisited).
-  Otherwise, a call in the output logic is an inline call, with the limits of inline calls.
+* **Delegating to another vajram.** When the output logic is a single vajram call, `{ f(...) }` or written directly,
+  the output is delegated to that vajram: it may be soon or later, may have an effect, and may be skipped with `` `skipIf `` (to be
+  revisited). Otherwise, a call in the output logic is an inline call, with the limits of inline calls;
+  `{ (f(...)) }` is one too.
 
 ```keka
 vj getAvailableProductDetails(productId: string): string~ {
@@ -1311,7 +1337,7 @@ vj* tally(items: List<Item>; counter: *Counter): void {
 * `vj*` marks a lambda that mutates what it captures (see below).
 * Input types are inferred from where the lambda is used, and may be written. Parentheses are always written, even
   for one input.
-* The body is logic-block code: it is `now`, has no facets, and may call only `now` vajrams without effects, inline
+* The body is the lambda's output block. It is logic-block code: it is `now`, has no facets, and may call only `now` vajrams without effects, inline
   (see [Calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks)). Its value is its last expression.
 
 **Function types** are written like a lambda's declaration: `vj (u: User): bool`, `vj* (row: Row, index: int32): void`.
@@ -2320,7 +2346,7 @@ vj processOrders(shop: string): Summary~ {
   summary: Summary = receipts.fold(new Summary(count = 0; total = 0), vj (s, r) {
     new Summary(count = s.count + 1; total = s.total + r.amountMinor)
   });
-  summary                                                           // available when the stream ends
+  summary                                                       // available when the stream ends
 }
 ```
 

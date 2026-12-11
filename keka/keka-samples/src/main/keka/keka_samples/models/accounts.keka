@@ -2,70 +2,64 @@ package keka_samples.models;
 
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=describeAccount -PvajramArgs="--id a1"
-vajram describeAccount(id: string)
-    out string~<>
-    permit callers `outsideProcess public {
+vj describeAccount(id: string): string~<>
+    permit `outsideProcess public {
   account: Account =
       new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 150); history = []);
 
-  { account.owner }
+  account.owner
 }
 
 // A value model is compared field by field: two accounts with the same id but different owners are
 // not equal. Prints false.
-vajram sameAccount(id: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj sameAccount(id: string): bool~<>
+    permit `outsideProcess public {
   first: Account =
       new Account(id = id; owner = "a"; balance = new Money(amountMinor = 1); history = []);
   second: Account =
       new Account(id = id; owner = "b"; balance = new Money(amountMinor = 2); history = []);
 
   ~{
-    yield first eq second;
+    first eq second
   }
 }
 
 // A value is equal to another with the same fields (the default currency fills in). Prints true.
-vajram sameMoney(amountMinor: int64)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj sameMoney(amountMinor: int64): bool~<>
+    permit `outsideProcess public {
   first: Money = new Money(amountMinor = amountMinor);
   second: Money = new Money(amountMinor = amountMinor; currency = "INR");
 
   ~{
-    yield first eq second;
+    first eq second
   }
 }
 
 // Values that differ in a field are not equal. Prints false.
-vajram differentMoney(amountMinor: int64)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj differentMoney(amountMinor: int64): bool~<>
+    permit `outsideProcess public {
   first: Money = new Money(amountMinor = amountMinor);
   second: Money = new Money(amountMinor = amountMinor; currency = "EUR");
 
   ~{
-    yield first eq second;
+    first eq second
   }
 }
 
 // An omitted errable field is nil. Prints true.
-vajram nicknameIsNil(id: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj nicknameIsNil(id: string): bool~<>
+    permit `outsideProcess public {
   account: Account =
       new Account(id = id; owner = "ram"; balance = new Money(amountMinor = 1); history = []);
 
   ~{
-    yield account.nickname?isNil();
+    account.nickname?isNil()
   }
 }
 
 // An errable field set to a value holds it. Prints true.
-vajram nicknameIsSet(id: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj nicknameIsSet(id: string): bool~<>
+    permit `outsideProcess public {
   account: Account =
       new Account(
           id = id;
@@ -75,7 +69,7 @@ vajram nicknameIsSet(id: string)
           history = []);
 
   ~{
-    yield account.nickname?valuePresent();
+    account.nickname?valuePresent()
   }
 }
 
@@ -84,9 +78,8 @@ vajram nicknameIsSet(id: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=floatSameness -PvajramArgs="--zero 0.0"
-vajram floatSameness(zero: float64)
-    out string~<>
-    permit callers `outsideProcess public {
+vj floatSameness(zero: float64): string~<>
+    permit `outsideProcess public {
   nan: float64 = zero div zero;
   negativeZero: float64 = zero mul -1.0;
   nanSame: bool = nan same nan;
@@ -95,6 +88,6 @@ vajram floatSameness(zero: float64)
   zerosSame: bool = zero same negativeZero;
 
   ~{
-    yield "" + nanSame + " " + nanEq + " " + zerosEq + " " + zerosSame;
+    "" + nanSame + " " + nanEq + " " + zerosEq + " " + zerosSame
   }
 }

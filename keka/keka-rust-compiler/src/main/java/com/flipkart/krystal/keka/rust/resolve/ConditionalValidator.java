@@ -169,7 +169,7 @@ final class ConditionalValidator {
             + variant
             + "' (its variants: "
             + String.join(", ", shortNames(table.variantsOf(union)))
-            + ")");
+            + "). Use 'else' for the remaining variants, or 'v: _)' to bind them");
   }
 
   private void checkVariantTest(
@@ -326,7 +326,8 @@ final class ConditionalValidator {
                   location,
                   "'"
                       + arm.variant()
-                      + "' in the 'err' group is not an error model: declare it with 'err'");
+                      + "' in the 'err' group is not an error model: declare it with 'err'. A"
+                      + " catch-all arm is written '_)', or 'e: _)' to bind it");
             }
           }
         }
@@ -444,9 +445,9 @@ final class ConditionalValidator {
           location,
           "Vajram '"
               + file.vajram().name()
-              + "' is non-errable ('out "
+              + "' is non-errable (': "
               + file.vajram().outputType().name()
-              + "') so it cannot fail with 'err' - declare 'out "
+              + "') so it cannot fail with 'err' - declare ': "
               + file.vajram().outputType().name()
               + "?' or make it async");
     }

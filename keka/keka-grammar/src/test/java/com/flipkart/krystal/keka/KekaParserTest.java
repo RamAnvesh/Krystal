@@ -85,12 +85,10 @@ public class KekaParserTest {
   @Test
   void outputTypeAcceptsAtMostOneSuffix() {
     for (String type : List.of("string", "string?", "string~", "string~~", "`now string?")) {
-      assertThat(syntaxErrors("package t;\nvajram v() out " + type + " { { \"x\" } }"))
-          .as(type)
-          .isEmpty();
+      assertThat(syntaxErrors("package t;\nvj v(): " + type + " {{ \"x\" }}")).as(type).isEmpty();
     }
     for (String type : List.of("string?~", "string~?", "string??", "string?~~")) {
-      assertThat(syntaxErrors("package t;\nvajram v() out " + type + " { { \"x\" } }"))
+      assertThat(syntaxErrors("package t;\nvj v(): " + type + " {{ \"x\" }}"))
           .as(type)
           .isNotEmpty();
     }
@@ -98,24 +96,20 @@ public class KekaParserTest {
 
   @Test
   void inputsAndInjectionsAcceptOnlyErrableMarker() {
-    assertThat(syntaxErrors("package t;\nvajram v(a: string?) out string { { a } }")).isEmpty();
-    assertThat(syntaxErrors("package t;\nvajram v(a: string~) out string { { a } }")).isNotEmpty();
-    assertThat(syntaxErrors("package t;\nvajram v() out string inject (db: Db~) { { \"x\" } }"))
-        .isNotEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(a: string?): string { a }")).isEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(a: string~): string { a }")).isNotEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(): string inject (db: Db~) { \"x\" }")).isNotEmpty();
   }
 
   @Test
   void batchedInputsAreMarkedWithAnAnnotationNotAGrouper() {
-    assertThat(syntaxErrors("package t;\nvajram v(a: `batched string) out string { { a } }"))
-        .isEmpty();
-    assertThat(syntaxErrors("package t;\nvajram v(#batch string a) out string { { a } }"))
-        .isNotEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(a: `batched string): string { a }")).isEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(#batch string a): string { a }")).isNotEmpty();
   }
 
   @Test
   void localVariablesMayCarryACompletionMarker() {
-    assertThat(syntaxErrors("package t;\nvajram v() out string { x: string~ = y; { x } }"))
-        .isEmpty();
+    assertThat(syntaxErrors("package t;\nvj v(): string { x: string~ = y; x }")).isEmpty();
   }
 
   private static List<String> syntaxErrors(String code) {

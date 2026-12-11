@@ -805,6 +805,7 @@ public final class RustEmitter {
     if (block instanceof OutputBlock.Logic logic) {
       Set<String> refs = new LinkedHashSet<>();
       collectVarNames(logic.body(), facetNames, refs);
+      addUnnamedFacets(vajram, refs);
       // Explicit element type: `arena.alloc` yields `&mut T`, which must coerce to the `&T` return.
       w.line("let mut __out: Vec<" + elemType + "> = Vec::with_capacity(__n);");
       String body =
@@ -818,13 +819,26 @@ public final class RustEmitter {
                   : perInputBindings(refs) + "__out.push({ " + body + " }); }"));
       w.line("__out");
     } else if (block instanceof OutputBlock.Delegate delegate) {
-      w.append(emitDelegate(delegate, errable, completion, exprs, facetNames));
+      w.append(emitDelegate(vajram, delegate, errable, completion, exprs, facetNames));
     } else {
       throw new IllegalStateException("Unhandled output block kind: " + block.getClass());
     }
   }
 
+  /**
+   * The output reads every unnamed facet, so that an input whose unnamed facet failed (an {@code
+   * err} written directly in the body) fails too.
+   */
+  private static void addUnnamedFacets(VajramDef vajram, Set<String> refs) {
+    for (ComputedFacet facet : vajram.computedFacets()) {
+      if (facet.unnamed()) {
+        refs.add(facet.name());
+      }
+    }
+  }
+
   private String emitDelegate(
+      VajramDef vajram,
       OutputBlock.Delegate delegate,
       boolean errable,
       Completion completion,
@@ -839,6 +853,7 @@ public final class RustEmitter {
     }
     Set<String> refs = new LinkedHashSet<>();
     collectInvocationRefs(invocation, facetNames, refs);
+    addUnnamedFacets(vajram, refs);
     // The output block's own result always feeds this Vajram's return value, so it always
     // allocates directly into the received output arena, never a throwaway scratch.
     String call =

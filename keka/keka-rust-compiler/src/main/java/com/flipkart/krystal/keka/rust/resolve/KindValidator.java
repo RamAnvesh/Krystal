@@ -225,7 +225,7 @@ final class KindValidator {
     }
   }
 
-  /** A vajram that other processes call: {@code permit callers `outsideProcess ...}. */
+  /** A vajram that other processes call: {@code permit `outsideProcess ...}. */
   private static boolean crossesProcessBoundary(VajramDef vajram) {
     return vajram.callers() != null
         && VajramAnnotation.has(vajram.callers().annotations(), "outsideProcess");

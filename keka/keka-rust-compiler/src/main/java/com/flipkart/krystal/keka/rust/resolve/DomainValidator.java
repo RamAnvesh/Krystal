@@ -529,7 +529,7 @@ final class DomainValidator {
           file.vajram().location(),
           "Public vajram '"
               + name
-              + "' must declare its error domain: write 'out "
+              + "' must declare its error domain: write ': "
               + output.name()
               + (completion == Completion.LATER ? "~~" : "~")
               + "<...>' with the errors its body raises"

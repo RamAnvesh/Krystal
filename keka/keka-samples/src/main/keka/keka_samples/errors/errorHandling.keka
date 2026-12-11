@@ -1,20 +1,20 @@
 package keka_samples.errors;
 
-import vajram readFileAsString from lang.fileSystem;
-import vajram concatStrings from lang.strings;
+import vj readFileAsString from lang.fileSystem;
+import vj concatStrings from lang.strings;
 
 // `succeed` cannot fail; `failAlways` is errable. Each input of a batch yields its own Result, so
 // one failing input doesn't fail the others.
-vajram succeed(input: string) out string {{
-  yield input;
-}}
+vj succeed(input: string): string {
+  input
+}
 
 // Errors are models, declared with `err`. `err new ...;` fails the element with one.
 err Boom()
 
-vajram failAlways(input: string) out string? {{
+vj failAlways(input: string): string? {{
   err new Boom();
-  yield input;
+  input
 }}
 
 // An error union lists error models, and declares some inline.
@@ -24,14 +24,39 @@ vajram failAlways(input: string) out string? {{
 }
 
 // Fails with SettingError.Forbidden for the key "secret".
-vajram readSetting(key: string) out string? {
+vj readSetting(key: string): string? {
   value: string = if (key eq "secret") {
     err new SettingError.Forbidden(key = key);
   } else {
     "value of " + key
   };
 
-  { value }
+  value
+}
+
+// An expression or an `err` statement written directly in the body is an unnamed facet. Like every
+// facet, it runs once the values it reads are ready, not in the order it is written; the output
+// fails with its error. Prints the value, or fails with Boom for --key none.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=nonEmptySetting -PvajramArgs="--key theme"
+vj nonEmptySetting(key: string): string?<SettingError>
+    permit `outsideProcess public {
+  value: string = readSetting(key = key);
+  if (key eq "none") { err new Boom(); } else { };
+  value
+}
+
+// A vajram call written directly in the body is an unnamed dependency, never an inline call: its
+// value is ignored, but the output waits for it and fails with its error. Prints "checked theme",
+// or fails with Forbidden for --key secret.
+//
+// Run:
+// ./gradlew :keka:keka-samples:runVajram -Pvajram=checkedSetting -PvajramArgs="--key theme"
+vj checkedSetting(key: string): string?<SettingError>
+    permit `outsideProcess public {
+  readSetting(key = key);
+  "checked " + key
 }
 
 // A plain facet propagates its callee's errors, so they are part of this vajram's domain. A public
@@ -40,12 +65,11 @@ vajram readSetting(key: string) out string? {
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=settingOrFail -PvajramArgs="--key theme"
-vajram settingOrFail(key: string)
-    out string?<SettingError>
-    permit callers `outsideProcess public {
+vj settingOrFail(key: string): string?<SettingError>
+    permit `outsideProcess public {
   setting: string = readSetting(key = key);
 
-  { setting }
+  setting
 }
 
 // `if (x? isa ...)` handles an errable value: an arm for the value, an `err { ... }` group of error
@@ -55,9 +79,8 @@ vajram settingOrFail(key: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=describeSetting -PvajramArgs="--key secret"
-vajram describeSetting(key: string)
-    out string
-    permit callers `outsideProcess public {
+vj describeSetting(key: string): string
+    permit `outsideProcess public {
   setting: string? = readSetting(key = key);
   description: string = if (setting? isa
     err {
@@ -66,7 +89,7 @@ vajram describeSetting(key: string)
     s: string) { s }
     nil) { "none" };
 
-  { description }
+  description
 }
 
 // An arm naming an error union takes any of its variants, bound as the union. Prints "forbidden"
@@ -74,70 +97,64 @@ vajram describeSetting(key: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=settingErrorKind -PvajramArgs="--key secret"
-vajram settingErrorKind(key: string)
-    out string
-    permit callers `outsideProcess public {
+vj settingErrorKind(key: string): string
+    permit `outsideProcess public {
   setting: string? = readSetting(key = key);
   kind: string = if (setting? isa
     err {
       e: SettingError) { if (e isa Forbidden) { "forbidden" } else { "other" } }
     }
-    _: string) { "ok" }
+    string) { "ok" }
     nil) { "none" };
 
-  { kind }
+  kind
 }
 
-// A catch-all error arm, a name with no type, takes every error the arms before it did not, and
+// A catch-all error arm, `e: _)`, takes every error the arms before it did not, and
 // `err e;` fails with it again: the errors re-raised are part of this vajram's domain. Prints the
 // value, or fails with Forbidden for --key secret.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=settingOrDefault -PvajramArgs="--key theme"
-vajram settingOrDefault(key: string)
-    out string?<SettingError>
-    permit callers `outsideProcess public {
+vj settingOrDefault(key: string): string?<SettingError>
+    permit `outsideProcess public {
   setting: string? = readSetting(key = key);
   value: string = if (setting? isa
     err {
-      e) { err e; }
+      e: _) { err e; }
     }
     s: string) { s }
     nil) { "default" };
 
-  { value }
+  value
 }
 
 // A handled facet receives the error as a value. Prints true for --key secret, false otherwise.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=settingIsForbidden -PvajramArgs="--key secret"
-vajram settingIsForbidden(key: string)
-    out bool
-    permit callers `outsideProcess public {
+vj settingIsForbidden(key: string): bool
+    permit `outsideProcess public {
   setting: string? = readSetting(key = key);
 
-  { setting?errorPresent() }
+  setting?errorPresent()
 }
 
 // Fails for a missing file only; succeeds with the file's contents otherwise.
-vajram readOrFail(path: string) out string~ {
-  out readFileAsString(path = path);
+vj readOrFail(path: string): string~ {
+  readFileAsString(path = path)
 }
 
 // Prints true if `succeed` produced a value and `failAlways` produced an error.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrors -PvajramArgs="--input x"
-vajram checkErrors(input: string)
-    out bool
-    permit callers `outsideProcess public {
+vj checkErrors(input: string): bool
+    permit `outsideProcess public {
   good: string? = succeed(input = input);
   bad: string? = failAlways(input = input);
 
-  {
-    yield good?valuePresent() eq bad?errorPresent();
-  }
+  good?valuePresent() eq bad?errorPresent()
 }
 
 // Fanout over an errable now callee: each input gets a Vec of per-element Results, and this vajram
@@ -145,30 +162,24 @@ vajram checkErrors(input: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkErrorsInFanout -PvajramArgs="--input x"
-vajram checkErrorsInFanout(input: string)
-    out bool
-    permit callers `outsideProcess public {
+vj checkErrorsInFanout(input: string): bool
+    permit `outsideProcess public {
   inputs: string... = [input, input];
   results: Call<_, string?>... = ...failAlways(input =... inputs);
 
-  {
-    yield not results.is_empty();
-  }
+  not results.is_empty()
 }
 
 // A `T?` facet over a callee that cannot fail holds only successes. Prints true.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkNoErrorsInFanout -PvajramArgs="--input x"
-vajram checkNoErrorsInFanout(input: string)
-    out bool
-    permit callers `outsideProcess public {
+vj checkNoErrorsInFanout(input: string): bool
+    permit `outsideProcess public {
   inputs: string... = [input, input];
   results: string?... = ...succeed(input =... inputs);
 
-  {
-    yield results.okCount() eq 2;
-  }
+  results.okCount() eq 2
 }
 
 // Batch isolation: a missing file fails only its own element of the fanout; the other element
@@ -176,14 +187,13 @@ vajram checkNoErrorsInFanout(input: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkPartialFailure -PvajramArgs="--path /some/file"
-vajram checkPartialFailure(path: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj checkPartialFailure(path: string): bool~<>
+    permit `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string?... = ...readOrFail(path =... paths);
 
   ~{
-    yield contents.okCount() eq contents.errorCount();
+    contents.okCount() eq contents.errorCount()
   }
 }
 
@@ -192,13 +202,12 @@ vajram checkPartialFailure(path: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=readAvailable -PvajramArgs="--path /some/file"
-vajram readAvailable(path: string)
-    out string~<>
-    permit callers `outsideProcess public {
+vj readAvailable(path: string): string~<>
+    permit `outsideProcess public {
   paths: string... = [path, path + ".missing"];
   contents: string... = ...readOrFail(path =... paths);
 
-  out concatStrings(strings = contents; separator = "|");
+  concatStrings(strings = contents; separator = "|")
 }
 
 // `Call<_, T>` pairs each response with the request that produced it. The failed element is
@@ -207,14 +216,13 @@ vajram readAvailable(path: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkCallPairing -PvajramArgs="--path /some/file"
-vajram checkCallPairing(path: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj checkCallPairing(path: string): bool~<>
+    permit `outsideProcess public {
   paths: string... = [path + ".missing", path];
   calls: Call<_, string>... = ...readOrFail(path =... paths);
 
   ~{
-    yield calls.first().unwrap().req.path eq path;
+    calls.first().unwrap().req.path eq path
   }
 }
 
@@ -222,12 +230,11 @@ vajram checkCallPairing(path: string)
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=checkSingleCall -PvajramArgs="--input x"
-vajram checkSingleCall(input: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj checkSingleCall(input: string): bool~<>
+    permit `outsideProcess public {
   call: Call<_, string> = succeed(input = input);
 
   ~{
-    yield call.req.input eq input;
+    call.req.input eq input
   }
 }

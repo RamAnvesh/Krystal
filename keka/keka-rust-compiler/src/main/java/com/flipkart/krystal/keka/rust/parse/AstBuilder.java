@@ -10,8 +10,10 @@ import com.flipkart.krystal.keka.KekaParser.Annotation_fieldContext;
 import com.flipkart.krystal.keka.KekaParser.Annotation_field_typeContext;
 import com.flipkart.krystal.keka.KekaParser.Annotation_valueContext;
 import com.flipkart.krystal.keka.KekaParser.Annotation_value_atomContext;
+import com.flipkart.krystal.keka.KekaParser.Block_valueContext;
 import com.flipkart.krystal.keka.KekaParser.Computed_facetContext;
 import com.flipkart.krystal.keka.KekaParser.Dep_input_resolverContext;
+import com.flipkart.krystal.keka.KekaParser.Dependency_callContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_invocationContext;
 import com.flipkart.krystal.keka.KekaParser.Err_domainContext;
@@ -38,16 +40,17 @@ import com.flipkart.krystal.keka.KekaParser.Model_fieldContext;
 import com.flipkart.krystal.keka.KekaParser.Model_field_listContext;
 import com.flipkart.krystal.keka.KekaParser.Non_param_typeContext;
 import com.flipkart.krystal.keka.KekaParser.NowTypeContext;
-import com.flipkart.krystal.keka.KekaParser.Output_blockContext;
+import com.flipkart.krystal.keka.KekaParser.Output_logicContext;
 import com.flipkart.krystal.keka.KekaParser.Param_listContext;
+import com.flipkart.krystal.keka.KekaParser.Permission_levelContext;
 import com.flipkart.krystal.keka.KekaParser.ProgramContext;
 import com.flipkart.krystal.keka.KekaParser.QualifiedNameContext;
 import com.flipkart.krystal.keka.KekaParser.StatementContext;
 import com.flipkart.krystal.keka.KekaParser.Top_level_file_elementContext;
 import com.flipkart.krystal.keka.KekaParser.TypeContext;
 import com.flipkart.krystal.keka.KekaParser.Union_variantContext;
+import com.flipkart.krystal.keka.KekaParser.Unnamed_facetContext;
 import com.flipkart.krystal.keka.KekaParser.Vajram_defContext;
-import com.flipkart.krystal.keka.KekaParser.Yield_statementContext;
 import com.flipkart.krystal.keka.rust.ast.Accessor;
 import com.flipkart.krystal.keka.rust.ast.AnnotationDef;
 import com.flipkart.krystal.keka.rust.ast.AnnotationDefFile;
@@ -308,6 +311,21 @@ public final class AstBuilder {
         ctx.inputs_decl().inputs_list() == null
             ? List.of()
             : toInputsList(ctx.inputs_decl().inputs_list());
+    List<VajramAnnotation> annotations = new ArrayList<>();
+    for (AnnotationContext annotation : ctx.annotation()) {
+      if (annotation.ID().getText().equals("bindInputsBy")) {
+        continue; // binding comes from the separators: derived below, never written
+      }
+      annotations.add(toVajramAnnotation(annotation));
+    }
+    if (positional(ctx.inputs_decl().inputs_list())) {
+      annotations.add(
+          new VajramAnnotation(
+              "bindInputsBy",
+              List.of(
+                  new VajramAnnotation.Argument(
+                      VajramAnnotation.VALUE, new Expr.VarUse("POS", false)))));
+    }
     TypeRef outputType = toType(ctx.output_decl().type());
     Callers callers = toCallers(ctx);
     List<InjectionDecl> injections =
@@ -318,14 +336,14 @@ public final class AstBuilder {
         ctx.computed_facet().stream().map(this::toComputedFacet).toList();
     return new VajramDef(
         ctx.ID().getText(),
-        ctx.annotation().stream().map(this::toVajramAnnotation).toList(),
+        List.copyOf(annotations),
         inputs,
         outputType,
         ctx.output_decl().annotation().stream().map(this::toVajramAnnotation).toList(),
         callers,
         injections,
         computedFacets,
-        toOutputBlock(ctx.output_block()),
+        toOutputBlock(ctx),
         loc(ctx),
         ctx.MUTATION() != null);
   }
@@ -349,7 +367,41 @@ public final class AstBuilder {
     if (ctx.field() != null) {
       return toField(ctx.field());
     }
+    if (ctx.unnamed_facet() != null) {
+      return toUnnamedFacet(ctx.unnamed_facet());
+    }
     return toDependency(ctx.dependency_declaration());
+  }
+
+  /**
+   * An unnamed facet has a name the source cannot spell. A vajram call ({@code f(...);}) is a
+   * dependency whose value is ignored, declared {@code void}; an expression ({@code expr;}) or
+   * {@code err e;} is a {@code void} field, {@code err e;} becoming {@code if (true) { err e; }
+   * else { }}.
+   */
+  private ComputedFacet toUnnamedFacet(Unnamed_facetContext ctx) {
+    String name = ComputedFacet.UNNAMED_PREFIX + (++uniqueCounter);
+    if (ctx.dependency_invocation() != null) {
+      DependencyInvocation invocation = toDependencyInvocation(ctx.dependency_invocation());
+      return new Dependency(
+          List.of(), TypeRef.simple("void"), invocation.fanout(), name, invocation, loc(ctx));
+    }
+    Expr value;
+    if (ctx.err_stat() != null) {
+      LogicBlock fail =
+          new LogicBlock(List.of(new Statement.Fail(toExpr(ctx.err_stat().expr()))), null);
+      value =
+          new Expr.If(
+              null,
+              null,
+              false,
+              List.of(new Expr.IfArm(new Expr.BoolLiteral(true), null, null, fail)),
+              new LogicBlock(List.of(), null),
+              "__if" + (++uniqueCounter));
+    } else {
+      value = toExpr(ctx.expr());
+    }
+    return new Field(List.of(), TypeRef.simple("void"), false, name, value, loc(ctx));
   }
 
   private Field toField(FieldContext ctx) {
@@ -363,22 +415,28 @@ public final class AstBuilder {
   }
 
   private @Nullable Callers toCallers(Vajram_defContext ctx) {
-    if (ctx.permissions() == null || ctx.permissions().callers() == null) {
+    if (ctx.permissions() == null) {
       return null;
+    }
+    if (ctx.permissions().impl_permission() != null) {
+      diagnostics.error(
+          loc(ctx.permissions().impl_permission()),
+          "'impl:' says who may implement a trait or a model; a vajram cannot be implemented");
     }
     var callers = ctx.permissions().callers();
     List<VajramAnnotation> annotations =
         callers.annotation().stream().map(this::toVajramAnnotation).toList();
-    if (callers.PUBLIC() != null) {
-      return new Callers.Public(annotations);
-    }
-    if (callers.PRIVATE() != null) {
-      return new Callers.Level(annotations, Callers.Level.PRIVATE);
-    }
-    if (callers.PACKAGE() != null) {
-      return new Callers.Level(annotations, Callers.Level.PACKAGE);
-    }
-    if (callers.MODULE() != null) {
+    Permission_levelContext level = callers.permission_level();
+    if (level != null) {
+      if (level.PUBLIC() != null) {
+        return new Callers.Public(annotations);
+      }
+      if (level.PRIVATE() != null) {
+        return new Callers.Level(annotations, Callers.Level.PRIVATE);
+      }
+      if (level.PACKAGE() != null) {
+        return new Callers.Level(annotations, Callers.Level.PACKAGE);
+      }
       return new Callers.Level(annotations, Callers.Level.MODULE);
     }
     List<Caller> entries = new ArrayList<>();
@@ -393,6 +451,24 @@ public final class AstBuilder {
       }
     }
     return new Callers.Named(entries);
+  }
+
+  /**
+   * Whether inputs bind by position: they are separated by {@code ,} (or a single input is followed
+   * by one). Mixing {@code ;} and {@code ,} is an error.
+   */
+  private boolean positional(@Nullable Inputs_listContext ctx) {
+    if (ctx == null) {
+      return false;
+    }
+    boolean commas = !ctx.COMMA().isEmpty();
+    if (commas && !ctx.SEMI().isEmpty()) {
+      diagnostics.error(
+          loc(ctx),
+          "Inputs are separated either by ';' (bound by name) or by ',' (bound by position), not"
+              + " both");
+    }
+    return commas;
   }
 
   private List<InputDecl> toInputsList(Inputs_listContext ctx) {
@@ -532,6 +608,10 @@ public final class AstBuilder {
   }
 
   private DependencyInvocation toDependencyInvocation(Dependency_invocationContext ctx) {
+    return toDependencyInvocation(ctx.dependency_call());
+  }
+
+  private DependencyInvocation toDependencyInvocation(Dependency_callContext ctx) {
     List<DepInputResolver> resolvers =
         ctx.dep_input_resolver().stream().map(this::toDepInputResolver).toList();
     Expr.Call errableFallback = ctx.ERRABLE() != null ? toFuncCall(ctx.func_call(), false) : null;
@@ -567,30 +647,37 @@ public final class AstBuilder {
         func.FANOUT() != null,
         new LogicBlock(
             func.statement().stream().map(this::toStatement).toList(),
-            toYield(func.yield_statement())));
+            toYield(func.block_value())));
   }
 
-  private OutputBlock toOutputBlock(Output_blockContext ctx) {
-    if (ctx.dependency_invocation() != null) {
-      return new OutputBlock.Delegate(toDependencyInvocation(ctx.dependency_invocation()));
+  /**
+   * The output logic, after a vajram's facets: a block of its own ({@code {...}}, {@code ~{...}} or
+   * {@code ~~{...}}), or a single expression written directly. A single vajram call delegates the
+   * output to that vajram.
+   */
+  private OutputBlock toOutputBlock(Vajram_defContext vajram) {
+    Output_logicContext ctx = vajram.output_logic();
+    if (ctx.dependency_call() != null) {
+      return new OutputBlock.Delegate(toDependencyInvocation(ctx.dependency_call()));
     }
-    Annotated_delegatable_logic_blockContext adlb = ctx.annotated_delegatable_logic_block();
-    boolean soon = adlb.completion_time() != null && adlb.completion_time().SOON() != null;
-    boolean later = adlb.completion_time() != null && adlb.completion_time().LATER() != null;
+    if (ctx.logic_block() != null) {
+      return new OutputBlock.Logic(
+          ctx.annotation().stream().map(this::toVajramAnnotation).toList(),
+          ctx.SOON() != null,
+          ctx.LATER() != null,
+          toLogicBlock(ctx.logic_block()));
+    }
     return new OutputBlock.Logic(
-        adlb.annotation().stream().map(this::toVajramAnnotation).toList(),
-        soon,
-        later,
-        toLogicBlock(adlb.logic_block()));
+        List.of(), false, false, new LogicBlock(List.of(), toYield(ctx.block_value())));
   }
 
   private LogicBlock toLogicBlock(Logic_blockContext ctx) {
     return new LogicBlock(
-        ctx.statement().stream().map(this::toStatement).toList(), toYield(ctx.yield_statement()));
+        ctx.statement().stream().map(this::toStatement).toList(), toYield(ctx.block_value()));
   }
 
   private com.flipkart.krystal.keka.rust.ast.@Nullable YieldStatement toYield(
-      @Nullable Yield_statementContext ctx) {
+      @Nullable Block_valueContext ctx) {
     if (ctx == null) {
       return null;
     }
@@ -841,31 +928,67 @@ public final class AstBuilder {
     return new Expr.If(subject, Expr.If.HANDLE, false, arms, elseBlock, subjectName);
   }
 
-  private Expr.@Nullable IfArm toHandleArm(
-      If_conditionContext condition, Logic_blockContext block, Expr.ArmKind kind) {
-    String variant;
-    String written;
+  /**
+   * A later arm of an {@code isa} test: {@code Rect)} (match without binding), {@code r: Rect)}
+   * (match and bind), {@code _)} (a catch-all), {@code v: _)} (a catch-all that binds), or {@code
+   * nil)}. A null variant is a catch-all; a null name binds nothing.
+   */
+  private record ArmPattern(@Nullable String variant, @Nullable String written, boolean nil) {}
+
+  private @Nullable ArmPattern armPattern(If_conditionContext condition) {
+    if (condition.STRING() != null) {
+      return new ArmPattern("string", null, false);
+    }
     if (condition.expr() == null) {
-      written = condition.ID().getText();
-      variant = condition.arm_type().getText();
-    } else if (condition.expr().var_use() != null
-        && condition.expr().var_use().ERRABLE() == null
-        && condition.expr().expr().isEmpty()) {
-      written = condition.expr().var_use().ID().getText();
-      variant = null;
-      if (kind == Expr.ArmKind.VALUE && written.equals("nil")) {
-        return new Expr.IfArm(null, null, null, toLogicBlock(block), Expr.ArmKind.NIL);
-      }
-    } else {
-      diagnostics.error(
-          loc(condition),
-          "An arm of 'if (x? isa ...)' is 's: Statement' (bind), '_: NotFound' (match without"
-              + " binding), 'v' / '_' (a catch-all), or 'nil'");
+      String written = condition.ID().getText();
+      String type = condition.arm_type().getText();
+      return new ArmPattern(
+          type.equals("_") ? null : type, written.equals("_") ? null : written, false);
+    }
+    String name = typeName(condition.expr());
+    if (name == null) {
       return null;
     }
-    if ("_".equals(written)) {
-      written = null;
+    if (name.equals("_")) {
+      return new ArmPattern(null, null, false);
     }
+    if (name.equals("nil")) {
+      return new ArmPattern(null, null, true);
+    }
+    return new ArmPattern(name, null, false);
+  }
+
+  /** {@code Card} or {@code StatementError.TooLate} written as an expression, or null. */
+  private static @Nullable String typeName(ExprContext ctx) {
+    if (ctx.var_use() != null && ctx.var_use().ERRABLE() == null && ctx.expr().isEmpty()) {
+      return ctx.var_use().ID().getText();
+    }
+    if (ctx.expr().size() == 1
+        && ctx.accessor() != null
+        && ctx.accessor().getText().equals(".")
+        && ctx.func_chain() == null
+        && ctx.ID().size() == 1) {
+      String outer = typeName(ctx.expr(0));
+      return outer == null || outer.contains(".") ? null : outer + "." + ctx.ID(0).getText();
+    }
+    return null;
+  }
+
+  private Expr.@Nullable IfArm toHandleArm(
+      If_conditionContext condition, Logic_blockContext block, Expr.ArmKind kind) {
+    ArmPattern pattern = armPattern(condition);
+    if (pattern == null || (pattern.nil() && kind != Expr.ArmKind.VALUE)) {
+      diagnostics.error(
+          loc(condition),
+          "An arm of 'if (x? isa ...)' is 's: Statement' (bind), 'NotFound' (match without"
+              + " binding), '_' or 'v: _' (a catch-all), or 'nil'");
+      return null;
+    }
+    if (pattern.nil()) {
+      return new Expr.IfArm(null, null, null, toLogicBlock(block), Expr.ArmKind.NIL);
+    }
+    String variant = pattern.variant();
+    String written = pattern.written();
     String binding = written == null ? null : uniqueBinding(written);
     java.util.Map<String, String> scope = new java.util.HashMap<>();
     if (written != null) {
@@ -924,21 +1047,17 @@ public final class AstBuilder {
           boolean named = first.COLON() != null;
           variant = first.ID(named ? 1 : 0).getText();
           written = named ? first.ID(0).getText() : null;
-        } else if (condition.expr() == null) {
-          written = condition.ID().getText();
-          variant = condition.arm_type().getText();
-        } else if (condition.expr().var_use() != null
-            && condition.expr().var_use().ERRABLE() == null
-            && condition.expr().expr().isEmpty()) {
-          // A name with no type: a catch-all for the variants the arms before it did not match.
-          variant = null;
-          written = condition.expr().var_use().ID().getText();
         } else {
-          diagnostics.error(
-              loc(condition),
-              "An arm of an 'isa' test is 'r: Rect' (bind the variant), '_: Rect' (match it"
-                  + " without binding), or 'v' / '_' (a catch-all)");
-          continue;
+          ArmPattern pattern = armPattern(condition);
+          if (pattern == null || pattern.nil()) {
+            diagnostics.error(
+                loc(condition),
+                "An arm of an 'isa' test is 'r: Rect' (bind the variant), 'Rect' (match it"
+                    + " without binding), or '_' / 'v: _' (a catch-all)");
+            continue;
+          }
+          variant = pattern.variant();
+          written = pattern.written();
         }
         if ("_".equals(written)) {
           written = null;

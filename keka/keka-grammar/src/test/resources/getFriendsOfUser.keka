@@ -1,15 +1,14 @@
 package com.flipkart.krystal.keka.samples.friends;
 
-import vajram Set from java.lang;
-import vajram FriendServiceClient from com.flipkart.krystal.keka.samples.friendsservice;
+import vj Set from java.lang;
+import vj FriendServiceClient from com.flipkart.krystal.keka.samples.friendsservice;
 
-vajram getFriendsOfUser
-    (userId: string)
-    out Set<string>~
+vj getFriendsOfUser
+    (userId: string): Set<string>~
     inject (svcClient: FriendServiceClient)
-    permit callers public {
+    permit public {
 
-  out ~{
+  ~{
     svcClient.getFriendsIds(
         new FriendServiceRequest(
             #batch().stream()

@@ -65,7 +65,7 @@ public final class EffectValidator {
               + vajram.name()
               + "' has an effect through "
               + quoted(effectfulDependencies)
-              + ": declare it 'vajram* "
+              + ": declare it 'vj* "
               + vajram.name()
               + "' so that callers in other compilation units can see it");
     }

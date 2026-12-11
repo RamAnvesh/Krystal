@@ -64,6 +64,7 @@ public final class Resolver {
       if (vajram.outputBlock() instanceof OutputBlock.Delegate delegate) {
         checkInvocation(file, delegate.invocation(), table, diagnostics, target);
       }
+      checkOutputGiven(vajram, diagnostics);
       checkInferredTypes(vajram, diagnostics);
       checkGeneratedTypes(file, table, diagnostics);
       if (checkOutputCompletionDeclared(vajram, diagnostics)) {
@@ -71,6 +72,29 @@ public final class Resolver {
         checkErrability(file, table, diagnostics);
       }
     }
+  }
+
+  /**
+   * A vajram whose output is not {@code void} must give one: its output logic ends with the output
+   * expression, or with an {@code err} statement.
+   */
+  private static void checkOutputGiven(VajramDef vajram, Diagnostics diagnostics) {
+    if (!(vajram.outputBlock() instanceof OutputBlock.Logic logic)
+        || "void".equals(vajram.outputType().name())
+        || logic.body().yield() != null) {
+      return;
+    }
+    List<Statement> statements = logic.body().statements();
+    if (!statements.isEmpty() && statements.get(statements.size() - 1) instanceof Statement.Fail) {
+      return;
+    }
+    diagnostics.error(
+        vajram.location(),
+        "Vajram '"
+            + vajram.name()
+            + "' returns '"
+            + vajram.outputType().name()
+            + "' but its output logic gives no value: end it with the output expression");
   }
 
   /**
@@ -94,7 +118,7 @@ public final class Resolver {
               + " but its output block, or a dependency/delegate it calls, completes "
               + describe(required)
               + " - a vajram cannot complete earlier than what it depends on; declare it as"
-              + " 'out "
+              + " ': "
               + file.vajram().outputType().name()
               + (required == Completion.LATER ? "~~" : "~")
               + "' instead");
@@ -118,9 +142,9 @@ public final class Resolver {
           vajram.location(),
           "Vajram '"
               + vajram.name()
-              + "' is non-errable ('out "
+              + "' is non-errable (': "
               + vajram.outputType().name()
-              + "') so it cannot fail with 'err' - declare 'out "
+              + "') so it cannot fail with 'err' - declare ': "
               + vajram.outputType().name()
               + "?' or make it async");
     }
@@ -128,6 +152,20 @@ public final class Resolver {
       if (facet instanceof Dependency dependency
           && !handlesErrors(dependency.type())
           && table.isErrableCallee(file, dependency.invocation().vajramName())) {
+        if (dependency.unnamed()) {
+          diagnostics.error(
+              dependency.location(),
+              "The call to errable '"
+                  + dependency.invocation().vajramName()
+                  + "' from non-errable vajram '"
+                  + vajram.name()
+                  + "' cannot fail it - name the call ('x: T? = "
+                  + dependency.invocation().vajramName()
+                  + "(...);') and handle the error, or make '"
+                  + vajram.name()
+                  + "' errable");
+          continue;
+        }
         diagnostics.error(
             dependency.location(),
             "Dependency '"
@@ -153,7 +191,7 @@ public final class Resolver {
               + vajram.name()
               + "' delegates to errable '"
               + delegate.invocation().vajramName()
-              + "' but is non-errable - declare 'out "
+              + "' but is non-errable - declare ': "
               + vajram.outputType().name()
               + "?'");
     }
@@ -190,11 +228,11 @@ public final class Resolver {
         vajram.location(),
         "Vajram '"
             + vajram.name()
-            + "' uses `now, which is no longer needed: 'out "
+            + "' uses `now, which is no longer needed: ': "
             + output.name()
-            + "' means now. Use 'out "
+            + "' means now. Use ': "
             + output.name()
-            + "~' for soon and 'out "
+            + "~' for soon and ': "
             + output.name()
             + "~~' for later");
     return false;
@@ -310,6 +348,28 @@ public final class Resolver {
           "Vajram '" + invocation.vajramName() + "' is not defined in this compilation");
       return;
     }
+    if (InlineCallValidator.bindsByPosition(callee)) {
+      diagnostics.error(
+          invocation.location(),
+          "'"
+              + callee.vajram().name()
+              + "' binds its inputs by position (they are separated by ','), and cannot be called as"
+              + " a dependency or delegated to yet: call it inline, inside an expression");
+    }
+    java.util.Set<String> given = new java.util.HashSet<>();
+    for (var resolver : invocation.resolvers()) {
+      for (String input : resolver.targetInputs()) {
+        if (callee.vajram().inputs().stream().noneMatch(decl -> decl.name().equals(input))) {
+          diagnostics.error(
+              invocation.location(),
+              "'" + callee.vajram().name() + "' has no input '" + input + "'");
+        } else if (!given.add(input)) {
+          diagnostics.error(
+              invocation.location(),
+              "Input '" + input + "' of '" + callee.vajram().name() + "' is given twice");
+        }
+      }
+    }
     checkCallerPermitted(caller, callee, invocation.location(), diagnostics);
   }
 
@@ -333,11 +393,11 @@ public final class Resolver {
         || callee.vajram().callers() instanceof Callers.Named) {
       return;
     }
-    // A level; without `permit callers`, a vajram is package-private.
+    // A level; without `permit`, a vajram is module.
     String level =
         callee.vajram().callers() instanceof Callers.Level declared
             ? declared.level()
-            : Callers.Level.PACKAGE;
+            : Callers.Level.MODULE;
     boolean permitted =
         switch (level) {
           case Callers.Level.PRIVATE -> caller.sourcePath().equals(callee.sourcePath());
@@ -354,8 +414,8 @@ public final class Resolver {
                   ? "from its own file"
                   : "from package '" + String.join(".", callee.packageSegments()) + "'")
               + (callee.vajram().callers() == null
-                  ? " (no 'permit callers' means package)"
-                  : " (permit callers " + level + ")")
+                  ? " (no 'permit' means module)"
+                  : " (permit " + level + ")")
               + ", not from '"
               + caller.vajram().name()
               + "'");

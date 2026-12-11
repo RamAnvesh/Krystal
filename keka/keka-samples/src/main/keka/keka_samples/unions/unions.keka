@@ -34,34 +34,30 @@ model Upi(vpa: string)
 }
 
 // An `isa` test that covers every variant needs no `else`. Each later arm reuses the subject and the
-// operator of the first: `u: Upi)` means `payment isa u: Upi`. An arm is written like a declaration,
-// name first; `_` matches without binding.
-vajram describePayment(payment: Payment) out string {
-  {
-    if (payment isa
-      c: Card) { c.number }
-      u: Upi) { u.vpa }
-      _: Cash) { "cash" }
-      _: Unknown) { "unknown" }
-  }
+// operator of the first: `u: Upi)` means `payment isa u: Upi`. An arm that binds is written like a
+// declaration, name first; a type alone (`Cash)`) matches without binding.
+vj describePayment(payment: Payment): string {
+  if (payment isa
+    c: Card) { c.number }
+    u: Upi) { u.vpa }
+    Cash) { "cash" }
+    Unknown) { "unknown" }
 }
 
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=payByCard -PvajramArgs="--number 4242"
 // A Card is used where a Payment is expected, with nothing written. Prints 4242.
-vajram payByCard(number: string)
-    out string~<>
-    permit callers `outsideProcess public {
+vj payByCard(number: string): string~<>
+    permit `outsideProcess public {
   payment: Payment = new Card(number = number);
   description: string = describePayment(payment = payment);
 
-  { description }
+  description
 }
 
 // An arm binds the variant's value. Prints the amount.
-vajram cashAmount(amount: int64)
-    out int64~<>
-    permit callers `outsideProcess public {
+vj cashAmount(amount: int64): int64~<>
+    permit `outsideProcess public {
   payment: Payment = new Payment.Cash(amount = amount);
 
   ~{
@@ -71,26 +67,24 @@ vajram cashAmount(amount: int64)
 
 // A Payment is used where a Txn is expected, and an arm can name the flattened union, binding the
 // Payment inside. Prints "unknown refund".
-vajram kindsOfTxn(amount: int64)
-    out string~<>
-    permit callers `outsideProcess public {
+vj kindsOfTxn(amount: int64): string~<>
+    permit `outsideProcess public {
   payment: Payment = new Payment.Unknown();
   paid: Txn = payment;
   refunded: Txn = new Txn.Refund(amount = amount);
   paidKind: string = if (paid isa
     p: Payment) { describePayment(payment = p) }
-    _: Refund) { "refund" };
+    Refund) { "refund" };
   refundedKind: string = if (refunded isa Payment) { "payment" } else { "refund" };
 
   ~{
-    yield paidKind + " " + refundedKind;
+    paidKind + " " + refundedKind
   }
 }
 
 // Prints the area: 6.0 for a 2 x 3 rectangle.
-vajram rectArea(width: float64, height: float64)
-    out float64~<>
-    permit callers `outsideProcess public {
+vj rectArea(width: float64; height: float64): float64~<>
+    permit `outsideProcess public {
   shape: Shape = new Shape.Rect(width = width; height = height);
 
   ~{
@@ -101,15 +95,14 @@ vajram rectArea(width: float64, height: float64)
 }
 
 // A comparing `if` tries its arms in order and must end with `else`.
-vajram trustLabel(score: int64)
-    out string~<>
-    permit callers `outsideProcess public {
+vj trustLabel(score: int64): string~<>
+    permit `outsideProcess public {
   label: string = if (score ge
     8) { "trusted" }
     4) { "known" }
     else { "new" };
 
-  { label }
+  label
 }
 
 // An error model: declared with `err` in place of `model`. It is always a value model.
@@ -117,41 +110,38 @@ err OutOfRange(rating: int64)
 
 // A plain condition, and a guard: an `if` whose `err new ...;` fails the element with an error
 // model's value. Prints "in range", or fails with OutOfRange for a rating out of range.
-vajram checkRating(rating: int64)
-    out string~<OutOfRange>
-    permit callers `outsideProcess public {
+vj checkRating(rating: int64): string~<OutOfRange>
+    permit `outsideProcess public {
   verdict: string = if (rating ge 0 and rating le 10) {
     "in range"
   } else {
     err new OutOfRange(rating = rating);
   };
 
-  { verdict }
+  verdict
 }
 
 // `isa` and `not isa` are ordinary operators: in an `if`, or as a bool. Prints "not cash, card".
-vajram notCash(number: string)
-    out string~<>
-    permit callers `outsideProcess public {
+vj notCash(number: string): string~<>
+    permit `outsideProcess public {
   payment: Payment = new Card(number = number);
   kind: string = if (payment not isa Cash) { "not cash" } else { "cash" };
   isCard: bool = payment isa Card;
   card: string = if (isCard) { "card" } else { "other" };
 
   ~{
-    yield kind + ", " + card;
+    kind + ", " + card
   }
 }
 
-// A catch-all arm, a name with no type, takes every variant the arms before it did not: `other)`
-// binds it (as a Payment), and `_)` would not. Prints "cash 5" for --kind cash, and the card number
+// A catch-all arm takes every variant the arms before it did not: `other: _)` binds it (as a
+// Payment), and `_)` would not. Prints "cash 5" for --kind cash, and the card number
 // otherwise.
 //
 // Run:
 // ./gradlew :keka:keka-samples:runVajram -Pvajram=cashOrDescription -PvajramArgs="--amount 5 --kind cash"
-vajram cashOrDescription(amount: int64, kind: string)
-    out string~<>
-    permit callers `outsideProcess public {
+vj cashOrDescription(amount: int64; kind: string): string~<>
+    permit `outsideProcess public {
   payment: Payment = if (kind eq "cash") {
     new Payment.Cash(amount = amount)
   } else {
@@ -159,18 +149,17 @@ vajram cashOrDescription(amount: int64, kind: string)
   };
   description: string = if (payment isa
     c: Cash) { "cash " + c.amount }
-    other) { describePayment(payment = other) };
+    other: _) { describePayment(payment = other) };
 
-  { description }
+  description
 }
 
 // A variant compared with its union. Prints true.
-vajram isPublic(name: string)
-    out bool~<>
-    permit callers `outsideProcess public {
+vj isPublic(name: string): bool~<>
+    permit `outsideProcess public {
   visibility: Visibility = new Visibility.Public();
 
   ~{
-    yield visibility eq new Visibility.Public();
+    visibility eq new Visibility.Public()
   }
 }

@@ -1,17 +1,15 @@
 package com.flipkart.krystal.keka.samples.products;
 
-vajram computeAveragePrice in (collection: ProductCollection) out double?{
+vj computeAveragePrice(collection: ProductCollection): double?{
 
   productDetails: ProductDetails?... =... getProductDetails(
       productId =... collection.productIds();
   );
 
-  {
-    productDetails.values()
-      .stream()
-      .filter(_?valuePresent())
-      .map(_.price())
-      .mapToDouble()
-      .average()
-  }
+  productDetails.values()
+    .stream()
+    .filter(_?valuePresent())
+    .map(_.price())
+    .mapToDouble()
+    .average()
 }

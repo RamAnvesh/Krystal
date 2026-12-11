@@ -12,21 +12,21 @@ makers, one for each way of building it.
   it. Returning the value copies nothing: [destination passing](KEKA_LANGUAGE_SPEC.AI.md#scopes) allocates it directly in
   the caller's scope.
 * For an object model, a maker returns the constructed resource. For a
-  [must-consume](KEKA_LANGUAGE_SPEC.AI.md#must-consume-types) model, returning it transfers ownership, and with it the
-  obligation to consume it, to the caller.
+  [`` `explicitEnd(MUST) ``](KEKA_LANGUAGE_SPEC.AI.md#explicit-end) model, returning it transfers ownership, and with
+  it the obligation to end it, to the caller.
 * A `` `obj `` maker can also return a configuration value instead, and let the caller construct the resource in its
   own block.
 
 ```keka
-vajram moneyFromText(textNotation: string) out Money~ { ... }                  // "150 INR"
-vajram moneyFromDb(currency: string) out Money~ inject (db: DB) { ... }
+vj moneyFromText(textNotation: string): Money~ { ... }                  // "150 INR"
+vj moneyFromDb(currency: string): Money~ inject (db: DB) { ... }
 
-vajram beginTransfer(...) out *Transaction~ { ... }                           // the caller must commit or roll back
-vajram transferTxConfig(...) out TxConfig~ { ... }                            // no transaction exists yet
+vj beginTransfer(...): *Transaction~ { ... }                           // the caller must commit or roll back
+vj transferTxConfig(...): TxConfig~ { ... }                            // no transaction exists yet
 
-vajram transfer(...) out void~ {
+vj transfer(...): void~ {
   tx: *Transaction = beginTransfer(...);
   ...
-  out { tx.commit(); }
+  tx.commit()
 }
 ```

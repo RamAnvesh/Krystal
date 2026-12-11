@@ -7,13 +7,12 @@ public sealed interface Callers {
 
   List<VajramAnnotation> annotations();
 
-  /** {@code permit callers `annotation public}. */
+  /** {@code permit `annotation public}. */
   record Public(List<VajramAnnotation> annotations) implements Callers {}
 
   /**
-   * {@code permit callers private}, {@code package} or {@code module}: the same file, the same
-   * package, or the same compilation unit. A vajram without {@code permit callers} is {@code
-   * package}.
+   * {@code permit private}, {@code package} or {@code module}: the same file, the same package, or
+   * the same compilation unit. A vajram without {@code permit} is {@code module}.
    */
   record Level(List<VajramAnnotation> annotations, String level) implements Callers {
 
@@ -22,7 +21,7 @@ public sealed interface Callers {
     public static final String MODULE = "module";
   }
 
-  /** {@code permit callers `annotationA vajramA, `annotationB vajramB}. */
+  /** {@code permit (`annotationA vajramA, `annotationB vajramB)}. */
   record Named(List<Caller> callers) implements Callers {
 
     @Override

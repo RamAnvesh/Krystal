@@ -99,9 +99,9 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("hello.keka"),
         """
         package smoke;
-        vajram hello(count: int32) out string inject (console: ConsoleWriter) {
-          { console.println("hello"); "hello" }
-        }
+        vj hello(count: int32): string inject (console: ConsoleWriter) {{
+          console.println("hello"); "hello"
+        }}
         """);
 
     assertThat(RustCompilerMain.compile(sourceDir, cargoDir.resolve("src"))).isTrue();
@@ -138,15 +138,15 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("source.keka"),
         """
         package lifecycle;
-        vajram laterLeaf() out string~~ { ~~ { "leaf" } }
+        vj laterLeaf(): string~~ { ~~{ "leaf" } }
         """);
     Files.writeString(
         sourceDir.resolve("caller.keka"),
         """
         package lifecycle;
-        vajram nowCaller() out string~~ {
+        vj nowCaller(): string~~ {
           value: string = laterLeaf();
-          { value }
+          value
         }
         """);
     Path outDir = tempDir.resolve("out");
@@ -167,16 +167,16 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("first.keka"),
         """
         package external;
-        vajram first(input: string) out string permit callers `outsideProcess public {
-          { input }
+        vj first(input: string): string permit `outsideProcess public {
+          input
         }
         """);
     Files.writeString(
         sourceDir.resolve("second.keka"),
         """
         package external;
-        vajram second() out string permit callers `outsideProcess public {
-          { "second" }
+        vj second(): string permit `outsideProcess public {
+          "second"
         }
         """);
 
@@ -203,8 +203,8 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("join.keka"),
         """
         package external;
-        vajram join(names: List<string>, counts: List<int>) out string permit callers `outsideProcess public {
-          { "x" }
+        vj join(names: List<string>; counts: List<int>): string permit `outsideProcess public {
+          "x"
         }
         """);
 
@@ -225,8 +225,8 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("dispatch.keka"),
         """
         package external;
-        vajram greet(name: string, count: int) out string permit callers `outsideProcess public {
-          { name }
+        vj greet(name: string; count: int): string permit `outsideProcess public {
+          name
         }
         """);
 
@@ -255,9 +255,7 @@ class RustCompilerGoldenTest {
                 Path.of("callers.keka"),
                 """
                 package test;
-                vajram target() out void permit callers `first callerA, `second callerB {
-                  { }
-                }
+                vj target(): void permit (`first callerA, `second callerB) {{ }}
                 """);
 
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -286,7 +284,7 @@ class RustCompilerGoldenTest {
                 Path.of("provider.keka"),
                 """
                 package test;
-                `provider(forScope = REQUEST) vajram database() out Database { { new Database() } }
+                `provider(forScope = REQUEST) vj database(): Database { new Database() }
                 """);
 
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -309,12 +307,12 @@ class RustCompilerGoldenTest {
         new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
             .build(
                 Path.of("fields.keka"),
-                """
+"""
                 package test;
-                vajram fields() out void {
+                vj fields(): void {
                   values: string = ["one", "two"];
-                  { }
-                }
+  { }
+}
                 """);
 
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -336,12 +334,12 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("injected.keka"),
         """
         package injections;
-        vajram leaf() out string inject (prefix: string) {
-          { prefix }
+        vj leaf(): string inject (prefix: string) {
+          prefix
         }
-        vajram parent() out string {
+        vj parent(): string {
           value: string = leaf();
-          { value }
+          value
         }
         """);
 
@@ -369,8 +367,8 @@ class RustCompilerGoldenTest {
         """
         package injections;
         import type ConsoleWriter from lang.process;
-        vajram logger() out void inject (writer: ConsoleWriter) {
-          { writer.println("hello") }
+        vj logger(): void inject (writer: ConsoleWriter) {
+          writer.println("hello")
         }
         """);
 
@@ -388,9 +386,9 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("logger.keka"),
         """
         package test;
-        vajram logger(message: string) out void {
-          { Console.log(message); }
-        }
+        vj logger(message: string): void {{
+          Console.log(message);
+        }}
         """);
 
     assertThat(RustCompilerMain.compile(sourceDir, outDir)).isTrue();
@@ -411,9 +409,8 @@ class RustCompilerGoldenTest {
             "`now string~")) {
       Path source = Files.createDirectories(tempDir.resolve("src" + out.hashCode()));
       Files.writeString(
-          source.resolve("v.keka"),
-          "package completion;\nvajram v() out " + out + " { { \"x\" } }\n");
-      // `out T` means now; `now is rejected since it is the default.
+          source.resolve("v.keka"), "package completion;\nvj v(): " + out + " {{ \"x\" }}\n");
+      // `: T` means now; `now is rejected since it is the default.
       boolean ok = !out.startsWith("`now");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + out.hashCode())))
           .as(out)
@@ -427,7 +424,7 @@ class RustCompilerGoldenTest {
       Path source = Files.createDirectories(tempDir.resolve("src" + grouper));
       Files.writeString(
           source.resolve("v.keka"),
-          "package g;\nvajram v(a: `batched string) out void { m: Map<#"
+          "package g;\nvj v(a: `batched string): void { m: Map<#"
               + grouper
               + ", string> = #"
               + grouper
@@ -441,7 +438,7 @@ class RustCompilerGoldenTest {
 
   @Test
   void callPairsRequestsOfGeneratedVajrams(@TempDir Path tempDir) throws IOException {
-    String callee = "vajram leaf(x: string) out string~ { ~{ yield x; } }\n";
+    String callee = "vj leaf(x: string): string~ { ~{ x } }\n";
     String[][] cases = {
       {"ok", "r: Call<_, string>... = ...leaf(x =... xs);", "true"},
       {"okExplicit", "r: Call<leaf#req, string>... = ...leaf(x =... xs);", "true"},
@@ -458,9 +455,9 @@ class RustCompilerGoldenTest {
           source.resolve("v.keka"),
           "package c;\n"
               + callee
-              + "vajram v(a: string) out string~ {\n  xs: string... = [a];\n  "
+              + "vj v(a: string): string~ {\n  xs: string... = [a];\n  "
               + c[1]
-              + "\n  ~{ yield a; }\n}\n");
+              + "\n  ~{ a }\n}\n");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + c[0])))
           .as(c[0])
           .isEqualTo(Boolean.parseBoolean(c[2]));
@@ -471,9 +468,9 @@ class RustCompilerGoldenTest {
   void generatedTypesNeedADefinedPermittingVajramWithBatchedInputsForBatch(@TempDir Path tempDir)
       throws IOException {
     String vajrams =
-        "vajram open(x: string) out string { { x } }\n"
-            + "vajram batchy(x: `batched string) out string { { x } }\n"
-            + "vajram closed(x: string) out string permit callers somebodyElse { { x } }\n";
+        "vj open(x: string): string { x }\n"
+            + "vj batchy(x: `batched string): string { x }\n"
+            + "vj closed(x: string): string permit (somebodyElse) { x }\n";
     String[][] cases = {
       {"req", "r: open#req", "true"},
       {"batchFromOutside", "b: batchy#batch", "false"},
@@ -489,11 +486,10 @@ class RustCompilerGoldenTest {
           source.resolve("v.keka"),
           "package g;\n"
               + vajrams
-              + "vajram user("
+              + "vj user("
               + c[1]
-              + ") out void { { } }\n"
-              + "vajram batchedUser(x: `batched string, own: #batch, qualified: batchedUser#batch)"
-              + " out void { { } }\n");
+              + "): void {{ }}\n"
+              + "vj batchedUser(x: `batched string; own: #batch; qualified: batchedUser#batch): void {{ }}\n");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + c[0])))
           .as(c[0])
           .isEqualTo(Boolean.parseBoolean(c[2]));
@@ -514,11 +510,13 @@ class RustCompilerGoldenTest {
       Path source = Files.createDirectories(tempDir.resolve("src" + i));
       Files.writeString(
           source.resolve("v.keka"),
-          "package dep;\nvajram leaf() out "
+          "package dep;\nvj leaf(): "
               + cases[i][1]
               + " { "
-              + (cases[i][1].endsWith("~~") ? "~~ " : cases[i][1].endsWith("~") ? "~ " : "")
-              + "{ \"x\" } }\nvajram caller() out "
+              + (cases[i][1].endsWith("~~")
+                  ? "~~{ \"x\" }"
+                  : cases[i][1].endsWith("~") ? "~{ \"x\" }" : "{ \"x\" }")
+              + " }\nvj caller(): "
               + cases[i][0]
               + " { v: string = leaf(); { v } }\n");
       assertThat(RustCompilerMain.compile(source, tempDir.resolve("out" + i)))
@@ -541,11 +539,11 @@ class RustCompilerGoldenTest {
       String resultType = cases[i][1].replace("~", "?");
       Files.writeString(
           source.resolve("v.keka"),
-          "package dep;\nvajram leaf(x: string) out "
+          "package dep;\nvj leaf(x: string): "
               + cases[i][1]
               + " { "
-              + (cases[i][1].endsWith("~") ? "~ " : "")
-              + "{ x } }\nvajram caller() out "
+              + (cases[i][1].endsWith("~") ? "~{ x }" : "{ x }")
+              + " }\nvj caller(): "
               + cases[i][0]
               + " { xs: string... = [\"a\", \"b\"]; vs: "
               + resultType
@@ -563,12 +561,12 @@ class RustCompilerGoldenTest {
     Files.createDirectories(scalarSource);
     Files.writeString(
         scalarSource.resolve("scalar.keka"),
-        """
+"""
         package fanout;
-        vajram scalar() out void {
+        vj scalar(): void {
           values: string... = "not a collection";
-          { }
-        }
+  { }
+}
         """);
     assertThat(RustCompilerMain.compile(scalarSource, tempDir.resolve("scalar-out"))).isFalse();
 
@@ -578,16 +576,16 @@ class RustCompilerGoldenTest {
         mismatchSource.resolve("leaf.keka"),
         """
         package fanout;
-        vajram leaf() out string { { "leaf" } }
+        vj leaf(): string { "leaf" }
         """);
     Files.writeString(
         mismatchSource.resolve("parent.keka"),
-        """
+"""
         package fanout;
-        vajram parent() out void {
+        vj parent(): void {
           values: string... = leaf();
-          { }
-        }
+  { }
+}
         """);
     assertThat(RustCompilerMain.compile(mismatchSource, tempDir.resolve("mismatch-out"))).isFalse();
   }
@@ -601,10 +599,10 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("reader.keka"),
         """
         package system;
-        import vajram readFileAsString from lang.fileSystem;
-        vajram reader(filePath: string) out string~<> permit callers public {
+        import vj readFileAsString from lang.fileSystem;
+        vj reader(filePath: string): string~<> permit public {
           content: string = readFileAsString(path = filePath);
-          out ~ { content }
+          ~{ content }
         }
         """);
 
@@ -623,10 +621,10 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("fetcher.keka"),
         """
         package system;
-        import vajram callHttp from lang.net;
-        vajram fetcher(requestUrl: string) out string~<> permit callers public {
+        import vj callHttp from lang.net;
+        vj fetcher(requestUrl: string): string~<> permit public {
           body: string = callHttp(url = requestUrl);
-          out ~ { body }
+          ~{ body }
         }
         """);
 
@@ -651,10 +649,10 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("fetcher.keka"),
         """
         package system;
-        import vajram callHttp from lang.net;
-        vajram fetcher(requestUrl: string) out string~<> permit callers public {
+        import vj callHttp from lang.net;
+        vj fetcher(requestUrl: string): string~<> permit public {
           body: string = callHttp(url = requestUrl);
-          out ~ { body }
+          ~{ body }
         }
         """);
 
@@ -675,9 +673,9 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("reader.keka"),
         """
         package system;
-        import vajram readFileAsString from lang.fileSystem;
-        vajram reader(filePath: string) out string {
-          out readFileAsString(path = filePath);
+        import vj readFileAsString from lang.fileSystem;
+        vj reader(filePath: string): string {
+          readFileAsString(path = filePath)
         }
         """);
 
@@ -694,8 +692,8 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("dispatch.keka"),
         """
         package external;
-        vajram greet(name: string) out string~<> permit callers `outsideProcess public {
-          ~ { name }
+        vj greet(name: string): string~<> permit `outsideProcess public {
+          ~{ name }
         }
         """);
 
@@ -717,14 +715,14 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("graph.keka"),
         """
         package graph;
-        vajram firstLeaf() out string~ { ~ { "first" } }
-        vajram secondLeaf() out string~ { ~ { "second" } }
-        vajram parent() out string~ {
+        vj firstLeaf(): string~ { ~{ "first" } }
+        vj secondLeaf(): string~ { ~{ "second" } }
+        vj parent(): string~ {
           first: string = firstLeaf();
           second: string = secondLeaf();
           firstValue: string = first + "";
           secondValue: string = second + "";
-          out ~ { firstValue }
+          ~{ firstValue }
         }
         """);
 
@@ -767,15 +765,15 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("diamond.keka"),
         """
         package diamond;
-        vajram leafA() out string~ { ~ { "a" } }
-        vajram leafB() out string~ { ~ { "b" } }
-        vajram leafC() out string~ { ~ { "c" } }
-        vajram diamond() out string~ {
+        vj leafA(): string~ { ~{ "a" } }
+        vj leafB(): string~ { ~{ "b" } }
+        vj leafC(): string~ { ~{ "c" } }
+        vj diamond(): string~ {
           a: string = leafA();
           b: string = leafB();
           c: string = leafC();
           combined: string = a + b;
-          out ~ { combined }
+          ~{ combined }
         }
         """);
 
@@ -816,8 +814,8 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("hello.keka"),
         """
         package hello;
-        vajram greet(name: string) out string {
-          { "Hello, " + name }
+        vj greet(name: string): string {
+          "Hello, " + name
         }
         """);
 
@@ -836,8 +834,8 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("hello.keka"),
         """
         package hello;
-        vajram greet(name: string) out string {
-          { "Hello, " + name + "!" }
+        vj greet(name: string): string {
+          "Hello, " + name + "!"
         }
         """);
 
@@ -856,9 +854,9 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("math.keka"),
         """
         package math;
-        vajram sumInts(left: int, right: int) out int? { { left + right } }
-        vajram sumFloats(left: float, right: float) out float { { left + right } }
-        vajram sumDoubles(left: double, right: double) out double { { left + right } }
+        vj sumInts(left: int; right: int): int? { left + right }
+        vj sumFloats(left: float; right: float): float { left + right }
+        vj sumDoubles(left: double; right: double): double { left + right }
         """);
 
     assertThat(RustCompilerMain.compile(sourceDir, outDir)).isTrue();
@@ -884,10 +882,10 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("join.keka"),
         """
         package system;
-        import vajram concatStrings from lang.strings;
-        vajram join(separator: string) out string {
+        import vj concatStrings from lang.strings;
+        vj join(separator: string): string {
           values: string = ["one", "two"];
-          out concatStrings(strings = values; separator = separator);
+          concatStrings(strings = values; separator = separator)
         }
         """);
 
@@ -909,11 +907,11 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("combined.keka"),
         """
         package combined;
-        vajram leaf() out string { { "leaf" } }
+        vj leaf(): string { "leaf" }
 
-        vajram caller() out string {
+        vj caller(): string {
           value: string = leaf();
-          { value }
+          value
         }
         """);
 
@@ -939,11 +937,11 @@ class RustCompilerGoldenTest {
         sourceDir.resolve("fanout.keka"),
         """
         package fanout;
-        vajram leaf(value: string) out string { { value } }
-        vajram parent() out List<string> {
+        vj leaf(value: string): string { value }
+        vj parent(): List<string> {
           values: string... = ["one", "two"];
           results: string... = leaf(value =... values);
-          { results }
+          results
         }
         """);
 
@@ -971,7 +969,7 @@ class RustCompilerGoldenTest {
                 `target(kinds = [VAJRAM]) `type table(name: string, indexed: bool = false, sizes: [int32] = [1, 2 mul 3],)
                 `type marker()
                 `type flag
-                vajram v() out void { { } }
+                vj v(): void {{ }}
                 """);
 
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -996,7 +994,7 @@ class RustCompilerGoldenTest {
       new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
           .buildSource(
               Path.of("args.keka"),
-              "package test;\n`tag(value = " + argument + ") vajram v() out void { { } }\n");
+              "package test;\n`tag(value = " + argument + ") vj v(): void {{ }}\n");
       assertThat(diagnostics.hasErrors()).as(argument).isTrue();
     }
   }
@@ -1031,8 +1029,7 @@ class RustCompilerGoldenTest {
       var parsed =
           new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
               .buildSource(
-                  Path.of("uses.keka"),
-                  definitions + testCase.use() + " vajram v() out void { { } }\n");
+                  Path.of("uses.keka"), definitions + testCase.use() + " vj v(): void {{ }}\n");
       assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
       var table =
           com.flipkart.krystal.keka.rust.resolve.SymbolTable.build(
@@ -1062,12 +1059,12 @@ class RustCompilerGoldenTest {
         `target(kinds = [DEPENDENCY]) `type depTag
         `target(kinds = [CALLERS]) `type callersTag
         `target(kinds = [INJECTION]) `type injTag
-        vajram other(a: string) out string { { a } }
-        @@VAJRAM@@ vajram v(a: @@INPUT@@ string) out @@OUTPUT@@ string
-            inject (logger: @@INJECTION@@ Logger) permit callers @@CALLERS@@ public {
+        vj other(a: string): string { a }
+        @@VAJRAM@@ vj v(a: @@INPUT@@ string): @@OUTPUT@@ string
+            inject (logger: @@INJECTION@@ Logger) permit @@CALLERS@@ public {
           x: @@FACET@@ string = "a";
           d: @@DEPENDENCY@@ string = other(a = "x");
-          { d }
+          d
         }
         """;
     java.util.Map<String, String> correct =
@@ -1088,7 +1085,7 @@ class RustCompilerGoldenTest {
             "OUTPUT", "an output",
             "FACET", "a facet",
             "DEPENDENCY", "a dependency",
-            "CALLERS", "a callers declaration",
+            "CALLERS", "a permit declaration",
             "INJECTION", "an injection");
     // Every annotation at its own site is accepted.
     assertThat(diagnoseSource(fill(template, correct)).all().toString()).isEqualTo("[]");
@@ -1109,7 +1106,7 @@ class RustCompilerGoldenTest {
         new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
             .buildSource(
                 Path.of("models.keka"),
-                """
+"""
                 package test;
                 import model Money from other.pkg;
                 model Money(amountMinor: int64; currency: string = "USD";)
@@ -1120,10 +1117,10 @@ class RustCompilerGoldenTest {
                   history: List<Money>
                 )
                 model Empty()
-                vajram v() out void {
+                vj v(): void {
                   a: Account = new Account(id = "x"; history = []);
-                  { }
-                }
+  { }
+}
                 """);
 
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -1151,7 +1148,7 @@ class RustCompilerGoldenTest {
   void validatesModels() {
     record Case(String source, String expectedError) {}
     String money = "`val model Money(amountMinor: int64; currency: string = \"USD\")\n";
-    String vajram = "vajram v() out void { { } }\n";
+    String vajram = "vj v(): void {{ }}\n";
     for (Case testCase :
         List.of(
             new Case(
@@ -1184,34 +1181,29 @@ class RustCompilerGoldenTest {
                 "`val model v(x: string)\n" + vajram, "clashes with the model of the same name"),
             new Case("`union `val model A(x: string)\n" + vajram, "lists its variants in braces"),
             new Case("`type union()\n" + vajram, "built into the language"),
+            new Case("vj w(a: `union string): void {{ }}\n", "cannot be applied to an input"),
+            new Case(money + "vj w(): void { m: Money = new Money(amountMinor = 1); { } }\n", null),
             new Case(
-                "vajram w(a: `union string) out void { { } }\n", "cannot be applied to an input"),
-            new Case(
-                money + "vajram w() out void { m: Money = new Money(amountMinor = 1); { } }\n",
-                null),
-            new Case(
-                money
-                    + "vajram w() out void { m: Money = new Money(amountMinor = 1; color = 2); { } }\n",
+                money + "vj w(): void { m: Money = new Money(amountMinor = 1; color = 2); { } }\n",
                 "has no field 'color'"),
             new Case(
                 money
-                    + "vajram w() out void { m: Money = new Money(amountMinor = 1; amountMinor = 2); { } }\n",
+                    + "vj w(): void { m: Money = new Money(amountMinor = 1; amountMinor = 2); { } }\n",
                 "is set twice"),
             new Case(
-                money + "vajram w() out void { m: Money = new Money(currency = \"EUR\"); { } }\n",
+                money + "vj w(): void { m: Money = new Money(currency = \"EUR\"); { } }\n",
                 "Field 'amountMinor' of model 'Money' has no default"),
             new Case(
-                money + "vajram w() out void { m: Money = new Money(5); { } }\n",
+                money + "vj w(): void { m: Money = new Money(5); { } }\n",
                 "Create model 'Money' with named fields"),
             new Case(
-                money + "vajram w() out void { m: Money = new Money(); { } }\n",
+                money + "vj w(): void { m: Money = new Money(); { } }\n",
                 "Field 'amountMinor' of model 'Money' has no default"),
             new Case(
-                "`val model D(a: int32 = 1; b: string = \"x\")\nvajram w() out void { d: D = new D(); { } }\n",
+                "`val model D(a: int32 = 1; b: string = \"x\")\nvj w(): void { d: D = new D(); { } }\n",
                 null),
             new Case(
-                "vajram w() out void { n: Nope = new Nope(a = 1); { } }\n",
-                "Unknown model 'Nope'"))) {
+                "vj w(): void { n: Nope = new Nope(a = 1); { } }\n", "Unknown model 'Nope'"))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
         assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
@@ -1228,14 +1220,15 @@ class RustCompilerGoldenTest {
     record Case(String source, String expectedError) {}
     String tx =
         "`obj `MustConsume model Tx(id: string)\n"
-            + "vajram begin() out Tx { { new Tx(id = \"t\") } }\n"
-            + "vajram work(tx: *Tx) out string { { tx.id } }\n"
-            + "vajram peek(tx: Tx) out string { { tx.id } }\n"
-            + "vajram commit(tx: `own Tx, after: string) out string { { after } }\n";
+            + "vj begin(): Tx { new Tx(id = \"t\") }\n"
+            + "vj work(tx: *Tx): string { tx.id }\n"
+            + "vj peek(tx: Tx): string { tx.id }\n"
+            + "vj commit(tx: `own Tx; after: string): string { after }\n";
     String list =
         "`val model Item(name: string)\n"
-            + "vajram fill(items: *List<Item>) out string { { \"ok\" } }\n"
-            + "vajram read(items: List<Item>) out string { { \"ok\" } }\n";
+            + "vj fill(items: *List<Item>): string { \"ok\" }\n"
+            + "vj read(items: List<Item>): string { \"ok\" }\n"
+            + "vj readAfter(items: List<Item>; after: string): string { after }\n";
     for (Case testCase :
         List.of(
             // Kinds.
@@ -1257,73 +1250,72 @@ class RustCompilerGoldenTest {
                 "containers of must-consume values are not supported yet"),
             new Case("`val model A(x: *string)\n", "cannot be marked '*'"),
             new Case(
-                "`val model A(x: string)\nvajram v(a: List<*A>) out void { { } }\n",
+                "`val model A(x: string)\nvj v(a: List<*A>): void {{ }}\n",
                 "A type argument of input 'a' cannot be marked '*'"),
             new Case(
                 "`obj model S(x: string)\n"
-                    + "vajram v(s: S) out string permit callers `outsideProcess public { { \"x\" } }\n",
+                    + "vj v(s: S): string permit `outsideProcess public { \"x\" }\n",
                 "objects cannot cross a process boundary"),
             new Case(
-                "`val model A(x: string)\nvajram v(a: `own A) out void { { } }\n",
+                "`val model A(x: string)\nvj v(a: `own A): void {{ }}\n",
                 "`own on input 'a' has no effect"),
             new Case("`val `own model A(x: string)\n", "cannot be applied to a model"),
             // Mutable borrows.
             new Case(
                 list
-                    + "vajram v() out string { items: *List<Item> = []; r: string = fill(items = *items); { r } }\n",
+                    + "vj v(): string { items: *List<Item> = []; r: string = fill(items = *items); r }\n",
                 null),
             new Case(
                 list
-                    + "vajram v() out string { items: *List<Item> = []; r: string = fill(items = items); { r } }\n",
+                    + "vj v(): string { items: *List<Item> = []; r: string = fill(items = items); r }\n",
                 "write '*items' at the call site"),
             new Case(
                 list
-                    + "vajram v() out string { items: List<Item> = []; r: string = fill(items = *items); { r } }\n",
+                    + "vj v(): string { items: List<Item> = []; r: string = fill(items = *items); r }\n",
                 "'items' is not mutable"),
             new Case(
                 list
-                    + "vajram v() out string { items: *List<Item> = []; r: string = read(items = *items); { r } }\n",
+                    + "vj v(): string { items: *List<Item> = []; r: string = read(items = *items); r }\n",
                 "is not declared '*List'"),
             new Case(
                 list
-                    + "vajram v() out string { items: *List<Item> = []; a: string = fill(items = *items); b: string = read(items = items); { a } }\n",
+                    + "vj v(): string { items: *List<Item> = []; a: string = fill(items = *items); b: string = read(items = items); a }\n",
                 "and the two can run concurrently"),
             new Case(
                 list
-                    + "vajram v() out string { items: *List<Item> = []; a: string = fill(items = *items); b: string = read(items = items; after = a); { b } }\n",
+                    + "vj v(): string { items: *List<Item> = []; a: string = fill(items = *items); b: string = readAfter(items = items; after = a); b }\n",
                 null),
             // Must-consume values.
             new Case(
                 tx
-                    + "vajram v() out string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = w); { c } }\n",
+                    + "vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = w); c }\n",
                 null),
             new Case(
-                tx + "vajram v() out string { t: Tx = begin(); p: string = peek(tx = t); { p } }\n",
+                tx + "vj v(): string { t: Tx = begin(); p: string = peek(tx = t); p }\n",
                 "is never consumed"),
             new Case(
                 tx
-                    + "vajram v() out string { t: Tx = begin(); a: string = commit(tx = t; after = \"x\"); b: string = commit(tx = t; after = a); { b } }\n",
+                    + "vj v(): string { t: Tx = begin(); a: string = commit(tx = t; after = \"x\"); b: string = commit(tx = t; after = a); b }\n",
                 "is consumed more than once"),
             new Case(
                 tx
-                    + "vajram v() out string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = \"x\"); { c } }\n",
+                    + "vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = \"x\"); c }\n",
                 "every use must complete before the value is consumed"),
             new Case(
                 tx
-                    + "vajram v() out string { t: Tx = begin(); c: string = commit(tx = t; after = \"x\"); { t.id } }\n",
+                    + "vj v(): string { t: Tx = begin(); c: string = commit(tx = t; after = \"x\"); t.id }\n",
                 "every use must complete before the value is consumed"),
             new Case(
-                tx
-                    + "vajram v(t: Tx) out string { c: string = commit(tx = t; after = \"x\"); { c } }\n",
+                tx + "vj v(t: Tx): string { c: string = commit(tx = t; after = \"x\"); c }\n",
                 "'t' is borrowed, so it cannot be consumed"),
-            new Case(tx + "vajram v(t: `own Tx) out string { { \"done\" } }\n", null),
-            new Case(tx + "vajram v() out Tx { t: Tx = begin(); { t } }\n", null),
+            new Case(tx + "vj v(t: `own Tx): string { \"done\" }\n", null),
+            new Case(tx + "vj v(): Tx { t: Tx = begin(); t }\n", null),
             new Case(
-                tx + "vajram v() out string { t: Tx = begin(); alias: Tx = t; { \"x\" } }\n",
+                tx + "vj v(): string { t: Tx = begin(); alias: Tx = t; \"x\" }\n",
                 "'t' (Tx) is never consumed"),
             new Case(
                 tx
-                    + "vajram v() out string { t: Tx = begin(); mine: `own Tx = t; c: string = commit(tx = mine; after = \"x\"); { c } }\n",
+                    + "vj v(): string { t: Tx = begin(); mine: `own Tx = t; c: string = commit(tx = mine; after = \"x\"); c }\n",
                 null))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
@@ -1338,21 +1330,21 @@ class RustCompilerGoldenTest {
 
   @Test
   void enforcesCallerPermissionLevels(@TempDir Path tempDir) throws IOException {
-    String caller = "vajram user() out string { v: string = leaf(); { v } }\n";
+    String caller = "vj user(): string { v: string = leaf(); v }\n";
     // {permit clause, where the caller is, whether it compiles}
     String[][] cases = {
-      {"permit callers private", "sameFile", "true"},
-      {"permit callers private", "samePackage", "false"},
+      {"permit private", "sameFile", "true"},
+      {"permit private", "samePackage", "false"},
       {"", "samePackage", "true"},
-      {"", "otherPackage", "false"},
-      {"permit callers package", "otherPackage", "false"},
-      {"permit callers module", "otherPackage", "true"},
-      {"permit callers public", "otherPackage", "true"},
+      {"", "otherPackage", "true"}, // without permit, a vajram is module
+      {"permit package", "otherPackage", "false"},
+      {"permit module", "otherPackage", "true"},
+      {"permit public", "otherPackage", "true"},
     };
     for (int i = 0; i < cases.length; i++) {
       String[] c = cases[i];
       Path source = Files.createDirectories(tempDir.resolve("src" + i));
-      String leaf = "vajram leaf() out string " + c[0] + " { { \"x\" } }\n";
+      String leaf = "vj leaf(): string " + c[0] + " {{ \"x\" }}\n";
       Files.createDirectories(source.resolve("a"));
       Files.createDirectories(source.resolve("b"));
       switch (c[1]) {
@@ -1377,57 +1369,54 @@ class RustCompilerGoldenTest {
   void validatesEffects() {
     record Case(String source, String expectedError) {}
     String store =
-        "vajram* insert(row: string) out string { { row } }\n"
-            + "`idempotent vajram* upsert(row: string) out string { { row } }\n"
-            + "vajram fill(items: *List<string>) out string { { \"ok\" } }\n"
-            + "`pure vajram twice(x: string) out string { { x + x } }\n";
+        "vj* insert(row: string): string { row }\n"
+            + "`idempotent vj* upsert(row: string): string { row }\n"
+            + "vj fill(items: *List<string>): string { \"ok\" }\n"
+            + "`pure vj twice(x: string): string { x + x }\n";
     for (Case testCase :
         List.of(
             new Case(
-                store
-                    + "vajram save(row: string) out string { r: string = insert(row = row); { r } }\n",
+                store + "vj save(row: string): string { r: string = insert(row = row); r }\n",
                 null),
             new Case(
                 store
-                    + "vajram save(row: string) out string permit callers public { r: string = insert(row = row); { r } }\n",
-                "declare it 'vajram* save'"),
+                    + "vj save(row: string): string permit public { r: string = insert(row = row); r }\n",
+                "declare it 'vj* save'"),
             new Case(
                 store
-                    + "vajram* save(row: string) out string permit callers public { r: string = insert(row = row); { r } }\n",
+                    + "vj* save(row: string): string permit public { r: string = insert(row = row); r }\n",
                 null),
             new Case(
                 store
-                    + "vajram local() out string permit callers public { items: *List<string> = []; r: string = fill(items = *items); { r } }\n",
+                    + "vj local(): string permit public { items: *List<string> = []; r: string = fill(items = *items); r }\n",
                 null),
             new Case(
-                store + "`idempotent vajram save(row: string) out string { { row } }\n",
+                store + "`idempotent vj save(row: string): string { row }\n",
                 "applies only to a vajram with an effect"),
             new Case(
-                store + "`idempotent vajram* save(items: *List<string>) out string { { \"x\" } }\n",
+                store + "`idempotent vj* save(items: *List<string>): string { \"x\" }\n",
                 "mutation is never idempotent"),
             new Case(
                 store
-                    + "`idempotent vajram* save(row: string) out string { r: string = insert(row = row); { r } }\n",
+                    + "`idempotent vj* save(row: string): string { r: string = insert(row = row); r }\n",
                 "whose effect is not"),
             new Case(
                 store
-                    + "`idempotent vajram* save(row: string) out string { r: string = upsert(row = row); { r } }\n",
+                    + "`idempotent vj* save(row: string): string { r: string = upsert(row = row); r }\n",
                 null),
             new Case(
-                store
-                    + "`pure vajram p(row: string) out string { r: string = twice(x = row); { r } }\n",
+                store + "`pure vj p(row: string): string { r: string = twice(x = row); r }\n",
                 null),
             new Case(
-                store
-                    + "`pure vajram p(row: string) out string { r: string = insert(row = row); { r } }\n",
+                store + "`pure vj p(row: string): string { r: string = insert(row = row); r }\n",
                 "cannot have an effect"),
             new Case(
                 store
-                    + "vajram reader(x: string) out string { { x } }\n"
-                    + "`pure vajram p(row: string) out string { r: string = reader(x = row); { r } }\n",
+                    + "vj reader(x: string): string { x }\n"
+                    + "`pure vj p(row: string): string { r: string = reader(x = row); r }\n",
                 "which is not `pure"),
             new Case(
-                "`pure vajram p() out string inject (console: ConsoleWriter) { { \"x\" } }\n",
+                "`pure vj p(): string inject (console: ConsoleWriter) { \"x\" }\n",
                 "may inject only value models"))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
@@ -1444,42 +1433,32 @@ class RustCompilerGoldenTest {
   void validatesCallsFromLogicBlocks() {
     record Case(String source, String expectedError) {}
     String lib =
-        "import vajram max from lang.math;\nimport vajram round from lang.math;\n"
-            + "vajram twice(x: int64) out int64? { { x + x } }\n"
-            + "`bindInputsBy(POS) vajram add2(a: int64, b: int64) out int64? { { a + b } }\n"
-            + "vajram slow(x: string) out string~ { ~{ yield x; } }\n"
-            + "vajram* write(x: string) out string { { x } }\n"
-            + "vajram hidden(x: string) out string permit callers nobody { { x } }\n";
+        "import vj max from lang.math;\n"
+            + "import vj round from lang.math;\n"
+            + "vj twice(x: int64): int64? { x + x }\n"
+            + "vj add2(a: int64, b: int64): int64? { a + b }\n"
+            + "vj slow(x: string): string~ { ~{ x } }\n"
+            + "vj* write(x: string): string { x }\n"
+            + "vj hidden(x: string): string permit (nobody) { x }\n";
     for (Case testCase :
         List.of(
-            new Case(lib + "vajram v(a: int64) out int64? { { twice(x = a) } }\n", null),
-            new Case(lib + "vajram v(a: int64) out int64? { { add2(a, 1) } }\n", null),
-            new Case(lib + "vajram v(a: float64) out int64 { { max(1, round(a)) } }\n", null),
+            new Case(lib + "vj v(a: int64): int64? { (twice(x = a)) }\n", null),
+            new Case(lib + "vj v(a: int64): int64? { add2(a, 1) }\n", null),
+            new Case(lib + "vj v(a: float64): int64 { max(1, round(a)) }\n", null),
+            new Case(lib + "vj v(a: int64): int64? { twice(a) }\n", "binds its inputs by name"),
             new Case(
-                lib + "vajram v(a: int64) out int64? { { twice(a) } }\n",
-                "binds its inputs by name"),
-            new Case(
-                lib + "vajram v(a: int64) out int64? { { add2(a = a; b = 1) } }\n",
+                lib + "vj v(a: int64): int64? { (add2(a = a; b = 1)) }\n",
                 "binds its inputs by position"),
+            new Case(lib + "vj v(a: int64): int64? { add2(a) }\n", "takes 2 argument(s)"),
+            new Case(lib + "vj v(a: int64): int64? { (twice(y = a)) }\n", "has no input 'y'"),
+            new Case(lib + "vj v(a: string): string~ { ~{ slow(x = a) } }\n", "is not now"),
+            new Case(lib + "vj v(a: string): string { (write(x = a)) }\n", "has an effect"),
+            new Case(lib + "vj v(a: string): string { (hidden(x = a)) }\n", "does not permit"),
+            new Case(lib + "vj v(a: string): string { println(a) }\n", "is not a vajram"),
+            new Case(lib + "vj v(a: int64): int64 { round(a) }\n", "rounds a float"),
+            new Case(lib + "vj v(a: int64; b: int32): int64 { max(a, b) }\n", "same type"),
             new Case(
-                lib + "vajram v(a: int64) out int64? { { add2(a) } }\n", "takes 2 argument(s)"),
-            new Case(
-                lib + "vajram v(a: int64) out int64? { { twice(y = a) } }\n", "has no input 'y'"),
-            new Case(
-                lib + "vajram v(a: string) out string~ { ~{ yield slow(x = a); } }\n",
-                "is not now"),
-            new Case(
-                lib + "vajram v(a: string) out string { { write(x = a) } }\n", "has an effect"),
-            new Case(
-                lib + "vajram v(a: string) out string { { hidden(x = a) } }\n", "does not permit"),
-            new Case(
-                lib + "vajram v(a: string) out string { { println(a) } }\n", "is not a vajram"),
-            new Case(lib + "vajram v(a: int64) out int64 { { round(a) } }\n", "rounds a float"),
-            new Case(
-                lib + "vajram v(a: int64, b: int32) out int64 { { max(a, b) } }\n", "same type"),
-            new Case(
-                "vajram p(x: int64) out int64 { { q(x = x) } }\n"
-                    + "vajram q(x: int64) out int64 { { p(x = x) } }\n",
+                "vj p(x: int64): int64 { (q(x = x)) }\n" + "vj q(x: int64): int64 { (p(x = x)) }\n",
                 "cannot be recursive"))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
@@ -1493,26 +1472,82 @@ class RustCompilerGoldenTest {
   }
 
   @Test
+  void writesTheOutputLogicAfterTheFacets() {
+    String leaf = "vj leaf(x: int64): int64 { x }\n";
+    for (String[] c :
+        new String[][] {
+          {"vj v(a: int64): int64 { a }\n", null},
+          {"vj v(a: int64): int64 { a }\n", null},
+          {"vj v(): void { }\n", null},
+          {"vj v(): void {{ }}\n", null},
+          {leaf + "vj v(a: int64): int64 { r: int64 = leaf(x = a); r }\n", null},
+          {leaf + "vj v(a: int64): int64 { r: int64 = leaf(x = a); r }\n", null},
+          // a lone call delegates, written directly or in a block
+          {leaf + "vj v(a: int64): int64 { r: int64 = leaf(x = a); leaf(x = r) }\n", null},
+          {leaf + "vj v(a: int64): int64 { r: int64 = leaf(x = a); leaf(x = r) }\n", null},
+          // a declaration inside the output block is a local, not a facet
+          {leaf + "vj v(a: int64): int64 {{ r: int64 = (leaf(x = a)); r }}\n", null},
+          // expressions and `err` written directly in the body are unnamed facets
+          {"err Boom()\nvj v(a: int64): int64? { err new Boom(); a }\n", null},
+          {
+            "err Bad()\nvj v(a: int64): int64? { if (a lt 0) { err new Bad(); } else { }; a }\n",
+            null
+          },
+          {"vj v(a: int64): int64 { x: int64 = a; y: int64 = x; }\n", "gives no value"},
+          // a vajram call written directly is an unnamed dependency, never an inline call: it may
+          // be soon or have an effect, and the output waits for it
+          {
+            "vj* save(x: int64): string~ { ~{ \"ok\" } }\n"
+                + "vj* v(a: int64): int64~ { save(x = a); a }\n",
+            null
+          },
+          {
+            "vj* save(x: int64): string~ { ~{ \"ok\" } }\n"
+                + "vj* v(a: int64): int64~ { xs: int64... = [a]; ...save(x =... xs); a }\n",
+            null
+          },
+          {
+            "vj check(x: int64): string? { \"ok\" }\n"
+                + "vj v(a: int64): int64 { check(x = a); a }\n",
+            "name the call"
+          },
+          {
+            "vj check(x: int64): string? { \"ok\" }\n"
+                + "vj v(a: int64): int64? { check(x = a); a }\n",
+            null
+          },
+          {"err Boom()\nvj v(a: int64): int64? {{ err new Boom(); a }}\n", null},
+        }) {
+      String all = diagnoseSource("package test;\n" + c[0]).all().toString();
+      if (c[1] == null) {
+        assertThat(all).as(c[0]).isEqualTo("[]");
+      } else {
+        assertThat(all).as(c[0]).contains(c[1]);
+      }
+    }
+  }
+
+  @Test
   void validatesOperators() {
     record Case(String source, String expectedError) {}
-    String leaf = "vajram leaf(x: int64) out int64 { { x } }\n";
+    String leaf = "vj leaf(x: int64): int64 { x }\n";
     for (Case testCase :
         List.of(
-            new Case("vajram v(a: int64, b: int64) out bool { { a lt b and a not eq b } }\n", null),
-            new Case("vajram v(a: int32, b: int64) out bool { { a lt b } }\n", "same type"),
-            new Case("vajram v(a: int64) out int64 { { a + 1 } }\n", "must be errable"),
-            new Case("vajram v(a: int64) out int64? { { a + 1 } }\n", null),
-            new Case("vajram v(a: int64) out int64 { { a div 2 } }\n", null),
-            new Case("vajram v(a: int64, b: int64) out int64 { { a div b + 1 } }\n", "is errable"),
-            new Case("vajram v(a: string?) out bool { { a eq \"x\" } }\n", "is errable"),
-            new Case("vajram v(a: int64, b: int64) out bool { { a and b } }\n", "needs bools"),
-            new Case("vajram v(a: string) out bool { { not a } }\n", "'not' needs a bool"),
-            new Case("vajram v(a: bool) out bool { { a sub a } }\n", "needs numbers"),
-            new Case("vajram v(a: float64) out float64 { { a mul 2 sub -0.5 } }\n", null),
-            new Case("vajram v(a: int64) out float64? { { a mul 2.5 } }\n", "same type"),
-            new Case("vajram v(a: string, n: int32) out string { { a + n } }\n", null),
+            new Case("vj v(a: int64; b: int64): bool { a lt b and a not eq b }\n", null),
+            new Case("vj v(a: int32; b: int64): bool { a lt b }\n", "same type"),
+            new Case("vj v(a: int64): int64 { a + 1 }\n", "must be errable"),
+            new Case("vj v(a: int64): int64? { a + 1 }\n", null),
+            new Case("vj v(a: int64): int64 { a div 2 }\n", null),
+            new Case("vj v(a: int64; b: int64): int64 { a div b + 1 }\n", "is errable"),
+            new Case("vj v(a: string?): bool { a eq \"x\" }\n", "is errable"),
+            new Case("vj v(a: int64; b: int64): bool { a and b }\n", "needs bools"),
+            new Case("vj v(a: string): bool { not a }\n", "'not' needs a bool"),
+            new Case("vj v(a: bool): bool { a sub a }\n", "needs numbers"),
+            new Case("vj v(a: float64): float64 { a mul 2 sub -0.5 }\n", null),
+            new Case("vj v(a: int64): float64? { a mul 2.5 }\n", "same type"),
+            new Case("vj v(a: string; n: int32): string { a + n }\n", null),
             new Case(
-                leaf + "vajram v(a: int64) out int64? { r: int64 = leaf(x = a + 1); { r } }\n",
+                leaf + "vj v(a: int64): int64? { r: int64 = leaf(x = a + 1); r }\n",
                 "rather than in a resolver"))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
@@ -1534,8 +1569,8 @@ class RustCompilerGoldenTest {
                 Path.of("ops.keka"),
                 """
                 package test;
-                vajram v(a: int64, b: int64, c: int64) out bool {
-                  { a + b mul c lt 10 or (a sub b) div c not eq -1 and 1.5 gt 0.5 }
+                vj v(a: int64; b: int64; c: int64): bool {
+                  a + b mul c lt 10 or (a sub b) div c not eq -1 and 1.5 gt 0.5
                 }
                 """);
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -1573,10 +1608,10 @@ class RustCompilerGoldenTest {
                 Path.of("borrows.keka"),
                 """
                 package test;
-                vajram fill(items: *List<string>, tx: `own Tx) out *List<string> {
+                vj fill(items: *List<string>; tx: `own Tx): *List<string> {
                   copy: *List<string> = [];
                   r: string = other(items = *copy; plain = copy);
-                  { mine: `own Tx = tx; copy }
+                  mine: `own Tx = tx; copy
                 }
                 """);
     assertThat(diagnostics.hasErrors()).as(diagnostics.all().toString()).isFalse();
@@ -1594,10 +1629,9 @@ class RustCompilerGoldenTest {
             .toList();
     assertThat(stats.get(0).isMutableBorrow(0)).isTrue();
     assertThat(stats.get(1).isMutableBorrow(0)).isFalse();
-    var output = (com.flipkart.krystal.keka.rust.ast.OutputBlock.Logic) vajram.outputBlock();
-    var local =
-        (com.flipkart.krystal.keka.rust.ast.Statement.Assign) output.body().statements().get(0);
-    assertThat(local.decl().annotations()).extracting(a -> a.name()).containsExactly("own");
+    // `mine` is declared before the output logic, so it is a facet.
+    var local = (com.flipkart.krystal.keka.rust.ast.Field) vajram.computedFacets().get(2);
+    assertThat(local.annotations()).extracting(a -> a.name()).containsExactly("own");
   }
 
   private static String fill(String template, java.util.Map<String, String> values) {
@@ -1637,7 +1671,7 @@ class RustCompilerGoldenTest {
           new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
               .buildSource(
                   Path.of("bad.keka"),
-                  "package test;\n" + testCase.definition() + "\nvajram v() out void { { } }\n");
+                  "package test;\n" + testCase.definition() + "\nvj v(): void {{ }}\n");
       var table =
           com.flipkart.krystal.keka.rust.resolve.SymbolTable.build(
               parsed.vajrams(), parsed.annotationDefs(), diagnostics);

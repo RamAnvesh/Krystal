@@ -70,18 +70,18 @@ A `` `union `` model compiles to a Rust `enum` (`UnionValidator`, `ConditionalVa
 
 ## Caller Permissions And Effects
 
-- `permit callers private | package | module | public`, or a list of vajram names. Without a clause a vajram is `package`: callable from its own package only. `private` means its own file, `module` the whole compilation unit. Checked for every dependency and delegate call.
-- `vajram*` declares an effect. An effect is inferred from a mutable input, a consumed `` `own `` input, or a dependency with an effect outside the caller (a callee that only mutates what the caller lends it does not count). A `public` vajram whose effect comes from a dependency must write `vajram*` (`EffectValidator`).
+- `permit private | package | module | public`, or a list of vajram names in parentheses (`permit (checkout, refund)`). Without a clause a vajram is `module`: callable from the whole compilation unit. `private` means its own file, `package` its own package. Checked for every dependency and delegate call. `impl:` (who may implement) is rejected on a vajram.
+- `vj*` declares an effect. An effect is inferred from a mutable input, a consumed `` `own `` input, or a dependency with an effect outside the caller (a callee that only mutates what the caller lends it does not count). A `public` vajram whose effect comes from a dependency must write `vj*` (`EffectValidator`).
 - `` `idempotent `` is allowed only on a vajram with an effect, never with a mutable input, and not when it depends on a non-idempotent effect. `` `pure `` vajrams have no effect, call only pure vajrams (of the system vajrams, `concatStrings`), and inject only value models.
 - The Rust backend has no dedup, caching or retries yet, so effect levels are checked but do not change the generated code.
 
 ## Calling Vajrams From Logic Blocks
 
-A bare `f(...)` in a field, resolver or output block always calls a vajram; code in Rust is reachable only as a method (`x.f(...)`). `InlineCallValidator` checks that the callee is `now`, has no effect, permits the caller, is not part of a cycle of such calls, and is called the way it binds its inputs: by name (`f(a = 1; b = x)`, the default) or by position (`f(1, x)`, for a vajram declared `` `bindInputsBy(POS) ``).
+A bare `f(...)` in a field, resolver or output block always calls a vajram; code in Rust is reachable only as a method (`x.f(...)`). `InlineCallValidator` checks that the callee is `now`, has no effect, permits the caller, is not part of a cycle of such calls, and is called the way it binds its inputs: by name (`f(a = 1; b = x)`, for inputs declared with `;`) or by position (`f(1, x)`, for inputs declared with `,`; a single positional input is written `x: T,`). The output logic follows a vajram's facets, in a block of its own (`{ ... }`, `~{ ... }`, `~~{ ... }`) whose last expression is the output, or as a single expression written directly. Everything directly in the body is a facet, except the final output expression: an expression or `err` statement followed by `;` is an unnamed facet (a `void` field the output reads, so its failure fails the output), and declarations inside the output block are locals. Output logic that is a single vajram call, `f(a = 1)` or `{ f(a = 1) }`, delegates to that vajram instead (`(f(a = 1))` keeps it an inline call).
 
 - A source vajram is called synchronously with a batch of one: `<module>::call(vec![Inputs { ... }], _arena, _context)`. Its result is cloned out of the arena; an errable callee gives a `Result` (`T?`).
 - `max`, `min` and `round` (imported from `lang.math`) lower to native `max`/`min` and `f64::round`. `round` returns an `int64`.
-- Dependency invocations still bind by name.
+- Dependency invocations and delegations bind by name, and are checked against the callee's inputs. A vajram that binds by position cannot be a dependency yet.
 
 ## Other Translation Rules
 
@@ -97,13 +97,13 @@ The compiler copies `keka_rt` into the generated crate. Every generated crate ne
 
 ## Annotation Processors
 
-Compiler extensions implement `VajramAnnotationProcessor` and register through Java's `ServiceLoader`. A processor declares the `callers` annotations it supports and whether it runs once for each matching Vajram (`ISOLATED`) or once for every matching Vajram (`AGGREGATING`). Processors receive matching and complete-compilation AST views, diagnostics, symbol resolution, and a confined output writer.
+Compiler extensions implement `VajramAnnotationProcessor` and register through Java's `ServiceLoader`. A processor declares the `permit` annotations it supports and whether it runs once for each matching Vajram (`ISOLATED`) or once for every matching Vajram (`AGGREGATING`). Processors receive matching and complete-compilation AST views, diagnostics, symbol resolution, and a confined output writer.
 
 The bundled aggregating `outsideProcess` processor is selected by:
 
 ```vajram
-vajram hello() out string permit callers `outsideProcess public {
-  { "Hello" }
+vj hello(): string permit `outsideProcess public {
+  "Hello"
 }
 ```
 

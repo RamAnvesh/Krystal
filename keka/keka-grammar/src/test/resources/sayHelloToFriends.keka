@@ -1,10 +1,9 @@
 package com.flipkart.krystal.keka.samples.friends;
 
- vajram sayHelloToFriends
+ vj sayHelloToFriends
       (
-      userId: string,
-      numberOfFriends: int?)
-    out string{
+      userId: string;
+      numberOfFriends: int?): string{
 
   userInfo: UserInfo = getUserInfo(userId = userId);
 
@@ -15,14 +14,12 @@ package com.flipkart.krystal.keka.samples.friends;
               .mapToObj(i, getFriendId(i))
   );
 
-  out {
-    yield "Hello Friends of %s ! %s"
-        .formatted(
-          userInfo.name(),
-          friendInfos.responses()
-            .filterPresent()
-            .map{_.userName()}
-            .collect(joining(", "))
-        );
-  }
+  "Hello Friends of %s ! %s"
+      .formatted(
+        userInfo.name(),
+        friendInfos.responses()
+          .filterPresent()
+          .map{_.userName()}
+          .collect(joining(", "))
+      )
 }

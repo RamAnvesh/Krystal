@@ -178,37 +178,31 @@ pub mod clamped_is_valid {
 
     pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<ClampedIsValidInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a bool> {
         let __n = _inputs.len();
-        let mut __out: Vec<&'a bool> = Vec::with_capacity(__n);
-        for __i in 0..__n {
-            let _inputs = &_inputs[__i];
-            __out.push({
-                _arena.alloc(
-                    (*crate::keka_samples::math::operators::is_valid_confidence::call(
-                        vec![crate::keka_samples::math::operators::is_valid_confidence::IsValidConfidenceInputs {
-                            confidence: <_ as std::borrow::Borrow<i64>>::borrow(
-                                &((*crate::keka_samples::math::operators::clamp_rating::call(
-                                    vec![crate::keka_samples::math::operators::clamp_rating::ClampRatingInputs {
-                                        rating: <_ as std::borrow::Borrow<i64>>::borrow(&(_inputs.rating)),
-                                    }],
-                                    _arena,
-                                    _context,
-                                )
-                                .into_iter()
-                                .next()
-                                .unwrap())
-                                .clone()),
-                            ),
-                        }],
-                        _arena,
-                        _context,
-                    )
-                    .into_iter()
-                    .next()
-                    .unwrap())
-                    .clone(),
-                )
-            });
-        }
-        __out
+        return crate::keka_samples::math::operators::is_valid_confidence::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::math::operators::is_valid_confidence::IsValidConfidenceInputs {
+                        confidence: _arena.alloc(
+                            (*crate::keka_samples::math::operators::clamp_rating::call(
+                                vec![crate::keka_samples::math::operators::clamp_rating::ClampRatingInputs {
+                                    rating: <_ as std::borrow::Borrow<i64>>::borrow(&(_inputs.rating)),
+                                }],
+                                _arena,
+                                _context,
+                            )
+                            .into_iter()
+                            .next()
+                            .unwrap())
+                            .clone(),
+                        ),
+                    });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
     }
 }

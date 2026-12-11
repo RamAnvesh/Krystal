@@ -145,7 +145,7 @@ final class InlineCallValidator {
             location,
             "'"
                 + name
-                + "' binds its inputs by position (`bindInputsBy(POS)): call it as "
+                + "' binds its inputs by position (they are separated by ','): call it as "
                 + name
                 + "(a, b, ...)");
       } else if (call.args().size() != inputs.size()) {

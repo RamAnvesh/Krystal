@@ -156,6 +156,105 @@ pub mod read_setting {
     }
 }
 
+pub mod non_empty_setting {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct NonEmptySettingInputs<'i> {
+        pub key: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<NonEmptySettingInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let value = crate::keka_samples::errors::error_handling::read_setting::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::read_setting::ReadSettingInputs { key: _inputs.key });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
+        let __facet2 = {
+            let mut __v = Vec::with_capacity(__n);
+            for __i in 0..__n {
+                __v.push('__item: {
+                    let _inputs = &_inputs[__i];
+                    Ok(&*_arena.alloc(if crate::keka_rt::v::<bool, _>((_inputs.key.as_str() == "none".to_string().as_str())) {
+                        break '__item Err(VajramError::from(Boom {}));
+                    } else {
+                    }))
+                });
+            }
+            __v
+        };
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let value = match Clone::clone(&value[__i]) {
+                    Ok(__v) => __v,
+                    Err(__e) => break '__item Err(__e),
+                };
+                let __facet2 = match Clone::clone(&__facet2[__i]) {
+                    Ok(__v) => __v,
+                    Err(__e) => break '__item Err(__e),
+                };
+                Ok(value)
+            });
+        }
+        __out
+    }
+}
+
+pub mod checked_setting {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct CheckedSettingInputs<'i> {
+        pub key: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(
+        _inputs: Vec<CheckedSettingInputs<'i>>,
+        _arena: &'a Arena,
+        _context: &crate::keka_rt::AppContext<I>,
+    ) -> Vec<Result<&'a String, VajramError>> {
+        let __n = _inputs.len();
+        let __facet4 = crate::keka_samples::errors::error_handling::read_setting::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::errors::error_handling::read_setting::ReadSettingInputs { key: _inputs.key });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
+        let mut __out: Vec<Result<&'a String, VajramError>> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            __out.push('__item: {
+                let _inputs = &_inputs[__i];
+                let __facet4 = match Clone::clone(&__facet4[__i]) {
+                    Ok(__v) => __v,
+                    Err(__e) => break '__item Err(__e),
+                };
+                Ok(_arena.alloc(("checked ".to_string() + _inputs.key.as_str())))
+            });
+        }
+        __out
+    }
+}
+
 pub mod setting_or_fail {
     use super::*;
 
@@ -225,11 +324,11 @@ pub mod describe_setting {
                 let _inputs = &_inputs[__i];
                 let setting = Clone::clone(&setting[__i]);
                 __v.push(&*_arena.alloc(match &(setting) {
-                    Ok(s__4) => (*s__4).clone(),
+                    Ok(s__7) => (*s__7).clone(),
                     Err(__e) if __e.is_nil() => "none".to_string(),
                     Err(__e) if __e.downcast_ref::<SettingError_Forbidden>().is_some() => {
-                        let f__3 = __e.downcast_ref::<SettingError_Forbidden>().unwrap();
-                        { ("forbidden: ".to_string() + &(f__3.key)) }
+                        let f__6 = __e.downcast_ref::<SettingError_Forbidden>().unwrap();
+                        { ("forbidden: ".to_string() + &(f__6.key)) }
                     }
                     Err(__e) => panic!("nonlocal error not handled: {}", __e),
                 }));
@@ -277,7 +376,7 @@ pub mod setting_error_kind {
                     Ok(_) => "ok".to_string(),
                     Err(__e) if __e.is_nil() => "none".to_string(),
                     Err(__e) if __e.downcast_ref::<Boom>().is_some() || __e.downcast_ref::<SettingError_Forbidden>().is_some() => {
-                        let e__6 = &(if let Some(__v) = __e.downcast_ref::<Boom>() {
+                        let e__9 = &(if let Some(__v) = __e.downcast_ref::<Boom>() {
                             SettingError::from(__v.clone())
                         } else if let Some(__v) = __e.downcast_ref::<SettingError_Forbidden>() {
                             SettingError::from(__v.clone())
@@ -285,7 +384,7 @@ pub mod setting_error_kind {
                             unreachable!()
                         });
                         {
-                            match &(e__6) {
+                            match &(e__9) {
                                 SettingError::SettingError_Forbidden(_) => "forbidden".to_string(),
                                 _ => "other".to_string(),
                             }
@@ -339,10 +438,10 @@ pub mod setting_or_default {
                     let _inputs = &_inputs[__i];
                     let setting = Clone::clone(&setting[__i]);
                     Ok(&*_arena.alloc(match &(setting) {
-                        Ok(s__10) => (*s__10).clone(),
+                        Ok(s__13) => (*s__13).clone(),
                         Err(__e) if __e.is_nil() => "default".to_string(),
-                        Err(e__9) if !e__9.is_nil() => {
-                            break '__item Err(VajramError::from((*e__9).clone()));
+                        Err(e__12) if !e__12.is_nil() => {
+                            break '__item Err(VajramError::from((*e__12).clone()));
                         }
                         Err(__e) => panic!("nonlocal error not handled: {}", __e),
                     }))

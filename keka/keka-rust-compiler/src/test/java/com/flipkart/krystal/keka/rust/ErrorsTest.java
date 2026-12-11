@@ -35,7 +35,7 @@ class ErrorsTest {
   /** An errable vajram that fails with {@code thrown} when {@code n} is negative. */
   private static String failing(String thrown) {
     return MODELS
-        + "vajram v(n: int64) out string? {\n"
+        + "vj v(n: int64): string? {\n"
         + "  x: string = if (n lt 0) { err "
         + thrown
         + "; } else { \"ok\" };\n"

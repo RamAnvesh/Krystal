@@ -25,9 +25,9 @@ class DomainsTest {
 
   /** A vajram that is not public and fails with NotFound for a negative n. */
   private static final String FIND =
-      "vajram find(n: int64) out string? {\n"
+      "vj find(n: int64): string? {\n"
           + "  x: string = if (n lt 0) { err new NotFound(id = \"x\"); } else { \"ok\" };\n"
-          + "  { x }\n"
+          + "  x\n"
           + "}\n";
 
   private static String diagnose(String source) {
@@ -46,48 +46,48 @@ class DomainsTest {
             // Inferred for a vajram that is not public.
             FIND,
             // Declared, and covering the body.
-            FIND.replace("out string?", "out string?<NotFound>"),
-            FIND.replace("out string?", "out string?<LookupError>"),
-            FIND.replace("out string?", "out string?<err>"),
-            FIND.replace("out string?", "out string?<_>"),
+            FIND.replace(": string?", ": string?<NotFound>"),
+            FIND.replace(": string?", ": string?<LookupError>"),
+            FIND.replace(": string?", ": string?<err>"),
+            FIND.replace(": string?", ": string?<_>"),
             // A wider declared domain leaves room to grow.
-            FIND.replace("out string?", "out string?<NotFound, Invalid>"),
+            FIND.replace(": string?", ": string?<NotFound, Invalid>"),
             // A public now vajram's bare `T?` is nullable: fine when it raises nothing.
-            "vajram v(a: string) out string? permit callers public { { a } }\n",
+            "vj v(a: string): string? permit public { a }\n",
             // A public soon vajram declares its domain; delegation errors are never written.
-            "vajram v(a: string) out string~<> permit callers public { { a } }\n",
+            "vj v(a: string): string~<> permit public { a }\n",
             // Propagating a callee's errors into a declared domain that holds them.
             FIND
-                + "vajram caller(n: int64) out string?<NotFound> permit callers public {\n"
+                + "vj caller(n: int64): string?<NotFound> permit public {\n"
                 + "  r: string = find(n = n);\n"
-                + "  { r }\n"
+                + "  r\n"
                 + "}\n",
             // A handled facet adds nothing.
             FIND
-                + "vajram caller(n: int64) out string?<> permit callers public {\n"
+                + "vj caller(n: int64): string?<> permit public {\n"
                 + "  r: string? = find(n = n);\n"
-                + "  { r?default(\"\") }\n"
+                + "  r?default(\"\")\n"
                 + "}\n",
             // A facet's written domain holds the callee's.
             FIND
-                + "vajram caller(n: int64) out bool {\n"
+                + "vj caller(n: int64): bool {\n"
                 + "  r: string?<NotFound> = find(n = n);\n"
-                + "  { r?errorPresent() }\n"
+                + "  r?errorPresent()\n"
                 + "}\n",
             // An input that accepts the errors passed to it.
             FIND
-                + "vajram sink(s: string?<NotFound>) out bool { { s?errorPresent() } }\n"
-                + "vajram caller(n: int64) out bool {\n"
+                + "vj sink(s: string?<NotFound>): bool { s?errorPresent() }\n"
+                + "vj caller(n: int64): bool {\n"
                 + "  r: string? = find(n = n);\n"
                 + "  b: bool = sink(s = r);\n"
-                + "  { b }\n"
+                + "  b\n"
                 + "}\n",
             // A model field that holds the errors stored in it.
             FIND
-                + "vajram caller(n: int64) out bool {\n"
+                + "vj caller(n: int64): bool {\n"
                 + "  r: string? = find(n = n);\n"
                 + "  k: Keeper = new Keeper(value = r);\n"
-                + "  { true }\n"
+                + "  true\n"
                 + "}\n")) {
       assertThat(diagnose(ERRORS + source)).as(source).isEqualTo("[]");
     }
@@ -99,61 +99,57 @@ class DomainsTest {
     for (Case testCase :
         List.of(
             new Case(
-                FIND.replace("out string?", "out string?<Invalid>"),
+                FIND.replace(": string?", ": string?<Invalid>"),
                 "can fail with NotFound, which its domain <Invalid> does not hold"),
             new Case(
-                FIND.replace("out string?", "out string?<>"),
+                FIND.replace(": string?", ": string?<>"),
                 "can fail with NotFound, which its domain <> does not hold"),
             new Case(
-                FIND.replace("out string? {", "out string? permit callers public {"),
+                FIND.replace(": string? {", ": string? permit public {"),
                 "a bare 'string?' on a public now vajram means '<>'"),
             new Case(
-                "vajram v(a: string) out string~ permit callers public { { a } }\n",
+                "vj v(a: string): string~ permit public { a }\n",
                 "Public vajram 'v' must declare its error domain"),
+            new Case("vj v(a: int64; b: int64): int64?<> { a + b }\n", "can fail with Overflow"),
             new Case(
-                "vajram v(a: int64, b: int64) out int64?<> { { a + b } }\n",
-                "can fail with Overflow"),
-            new Case(
-                "vajram v(a: int64, b: int64) out int64?<> { { a div b } }\n",
-                "can fail with DivideByZero"),
+                "vj v(a: int64; b: int64): int64?<> { a div b }\n", "can fail with DivideByZero"),
             // Errors propagate through callers: inferred to a fixed point.
             new Case(
                 FIND
-                    + "vajram middle(n: int64) out string? { r: string = find(n = n); { r } }\n"
-                    + "vajram top(n: int64) out string?<> { r: string = middle(n = n); { r } }\n",
+                    + "vj middle(n: int64): string? { r: string = find(n = n); r }\n"
+                    + "vj top(n: int64): string?<> { r: string = middle(n = n); r }\n",
                 "'top' can fail with NotFound"),
             new Case(
                 FIND
-                    + "vajram caller(n: int64) out bool {\n"
+                    + "vj caller(n: int64): bool {\n"
                     + "  r: string?<Invalid> = find(n = n);\n"
-                    + "  { r?errorPresent() }\n"
+                    + "  r?errorPresent()\n"
                     + "}\n",
                 "'find' can also fail with NotFound"),
             new Case(
                 FIND
-                    + "vajram sink(s: string?) out bool { { s?errorPresent() } }\n"
-                    + "vajram caller(n: int64) out bool {\n"
+                    + "vj sink(s: string?): bool { s?errorPresent() }\n"
+                    + "vj caller(n: int64): bool {\n"
                     + "  r: string? = find(n = n);\n"
                     + "  b: bool = sink(s = r);\n"
-                    + "  { b }\n"
+                    + "  b\n"
                     + "}\n",
                 "Input 's' of 'sink' accepts a value or nil, no errors"),
             new Case(
                 FIND
-                    + "vajram caller(n: int64) out bool {\n"
+                    + "vj caller(n: int64): bool {\n"
                     + "  r: string? = find(n = n);\n"
                     + "  h: Holder = new Holder(value = r);\n"
-                    + "  { true }\n"
+                    + "  true\n"
                     + "}\n",
                 "Field 'value' of model 'Holder' holds a value or nil, no errors"),
             new Case(
-                "vajram v(a: string) out string?<Missing> { { a } }\n",
+                "vj v(a: string): string?<Missing> { a }\n",
                 "'Missing' in domain <Missing> is not an error model"),
             new Case(
-                "vajram v(a: string) out string?<OutOfMemory> { { a } }\n",
+                "vj v(a: string): string?<OutOfMemory> { a }\n",
                 "'OutOfMemory' is a nonlocal error"),
-            new Case(
-                "vajram v(a: string?<_>) out string { { \"\" } }\n", "cannot infer its domain"),
+            new Case("vj v(a: string?<_>): string { \"\" }\n", "cannot infer its domain"),
             new Case("`val model M(x: string?<_>)\n", "cannot infer its domain"),
             new Case("err Overflow()\n", "clashes with the language's error model"))) {
       assertThat(diagnose(ERRORS + testCase.source()))

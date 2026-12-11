@@ -626,6 +626,47 @@ fn main() {
                 println!("{}", _output);
             });
         }
+        "checkedSetting" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for checkedSetting", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::checked_setting::call(
+                vec![keka_samples::errors::error_handling::checked_setting::CheckedSettingInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for checkedSetting");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
+        }
         "circleWeight" => {
             for _input in _inputs.keys() {
                 if !["trustProduct"].contains(&_input.as_str()) {
@@ -1405,6 +1446,47 @@ fn main() {
                 };
                 println!("{}", _output);
             });
+        }
+        "nonEmptySetting" => {
+            for _input in _inputs.keys() {
+                if !["key"].contains(&_input.as_str()) {
+                    eprintln!("unknown input {} for nonEmptySetting", _input);
+                    std::process::exit(2);
+                }
+            }
+            let _output = keka_samples::errors::error_handling::non_empty_setting::call(
+                vec![keka_samples::errors::error_handling::non_empty_setting::NonEmptySettingInputs {
+                    key: _arena.alloc(
+                        _inputs
+                            .get("key")
+                            .map(|_values| {
+                                if _values.len() > 1 {
+                                    eprintln!("input key was specified more than once");
+                                    std::process::exit(2)
+                                }
+                                &_values[0]
+                            })
+                            .unwrap_or_else(|| {
+                                eprintln!("missing input key for nonEmptySetting");
+                                std::process::exit(2)
+                            })
+                            .to_owned(),
+                    ),
+                }],
+                &_arena,
+                &_app_context,
+            )
+            .into_iter()
+            .next()
+            .expect("outside-process Vajram result");
+            let _output = match _output {
+                Ok(_value) => _value,
+                Err(_error) => {
+                    eprintln!("error: {}", _error);
+                    std::process::exit(1)
+                }
+            };
+            println!("{}", _output);
         }
         "notCash" => {
             for _input in _inputs.keys() {

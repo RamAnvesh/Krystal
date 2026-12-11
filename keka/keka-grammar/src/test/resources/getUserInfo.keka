@@ -1,12 +1,9 @@
 package com.flipkart.krystal.keka.samples.friends;
 
-import vajram UserServiceClient from com.flipkart.user_service.models;
+import vj UserServiceClient from com.flipkart.user_service.models;
 
-vajram getUserInfo
-    in (userId: `batched string)
-    out UserInfo~
+vj getUserInfo(userId: `batched string): UserInfo~
     inject (svcClient: UserServiceClient)
-    permit callers sayHelloToFriends {
-
-  out ~ { userId }
+    permit (sayHelloToFriends) {
+  ~{ userId }
 }

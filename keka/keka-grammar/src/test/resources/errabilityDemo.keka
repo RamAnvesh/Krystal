@@ -1,12 +1,12 @@
 package com.flipkart.krystal.keka.samples;
 
-vajram errabilityDemo() out void {
+vj errabilityDemo(): void {
 
   // this dependency might fail
   errableFacet: string? = tryGetString();
 
-  out {
-    //returns "" of errableFacet.valuePresent() is false
+  //returns "" of errableFacet.valuePresent() is false
+  {
     errableFacet?default("");
 
     // returns true if value is present

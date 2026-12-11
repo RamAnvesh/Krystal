@@ -1,13 +1,12 @@
 package com.flipkart.krystal.keka.samples.friends;
 
-import vajram Set from java.lang;
-import vajram getFriendIdsOfUser from com.flipkart.krystal.keka.samples.friends;
-import vajram getUserInfo from com.flipkart.krystal.keka.samples.friends;
+import vj Set from java.lang;
+import vj getFriendIdsOfUser from com.flipkart.krystal.keka.samples.friends;
+import vj getUserInfo from com.flipkart.krystal.keka.samples.friends;
 
-vajram sayHelloToFriendsV2
-    (userId: string)
-    out string
-    permit callers public {
+vj sayHelloToFriendsV2
+    (userId: string): string
+    permit public {
 
   userInfo: UserInfo = getUserInfo(userId = userId);
 
@@ -15,13 +14,11 @@ vajram sayHelloToFriendsV2
 
   friendInfos: UserInfo... =... getUserInfo(userId =... friendIds);
 
-  out {
-    yield "Hello Friends of %s ! %s"
-       .formatted(
-           userInfo.name(),
-           friendInfos.stream()
-               .filter(_.isPresent())
-               .map(_.userName())
-               .collect(joining(", ")));
-  }
+  "Hello Friends of %s ! %s"
+     .formatted(
+         userInfo.name(),
+         friendInfos.stream()
+             .filter(_.isPresent())
+             .map(_.userName())
+             .collect(joining(", ")))
 }

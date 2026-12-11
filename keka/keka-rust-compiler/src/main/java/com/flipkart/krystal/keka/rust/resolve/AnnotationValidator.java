@@ -125,7 +125,7 @@ final class AnnotationValidator {
       case "INPUT" -> "an input";
       case "OUTPUT" -> "an output";
       case "INJECTION" -> "an injection";
-      case "CALLERS" -> "a callers declaration";
+      case "CALLERS" -> "a permit declaration";
       case "FACET" -> "a facet";
       case "DEPENDENCY" -> "a dependency";
       case "PACKAGE" -> "a package";
