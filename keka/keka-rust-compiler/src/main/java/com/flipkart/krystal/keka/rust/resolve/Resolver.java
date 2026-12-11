@@ -40,7 +40,7 @@ public final class Resolver {
     UnionValidator.validate(table, diagnostics);
     ModelValidator.validate(files, table, diagnostics);
     KindValidator.validate(files, table, diagnostics);
-    OperationValidator.validate(table, diagnostics);
+    MethodValidator.validate(table, diagnostics);
     OwnershipValidator.validate(files, table, diagnostics);
     OperatorValidator.validate(files, table, diagnostics);
     ConditionalValidator.validate(files, table, diagnostics);

@@ -22,7 +22,7 @@ public record ModelDef(
     @Nullable String implOf,
     @Nullable Callers usage,
     @Nullable ImplPermission implPermission,
-    List<Operation> operations) {
+    List<Method> methods) {
 
   public ModelDef(
       String name,
@@ -60,12 +60,12 @@ public record ModelDef(
 
   /**
    * A vajram declared in a model's body. {@code vajram} is written as declared: its name is the
-   * operation's, and its inputs do not include {@code this} (see {@code OperationDesugarer}, which
-   * turns it into an ordinary vajram named {@code Model.name}). A {@link Kind#DEFAULT_END} is named
-   * {@link #DEFAULT_END_NAME}. {@code hasBody} is false for an operation written with {@code ;}:
-   * every implementation of the model provides it.
+   * method's, and its inputs do not include {@code this} (see {@code MethodDesugarer}, which turns
+   * it into an ordinary vajram named {@code Model.name}). A {@link Kind#DEFAULT_END} is named
+   * {@link #DEFAULT_END_NAME}. {@code hasBody} is false for a method written with {@code ;}: every
+   * implementation of the model provides it.
    */
-  public record Operation(Kind kind, boolean mutableThis, boolean hasBody, VajramDef vajram) {
+  public record Method(Kind kind, boolean mutableThis, boolean hasBody, VajramDef vajram) {
 
     public String name() {
       return vajram.name();
@@ -73,7 +73,7 @@ public record ModelDef(
 
     public enum Kind {
       /** {@code vj}: borrows its value, mutably when declared {@code *vj *op}. */
-      OPERATION,
+      METHOD,
       /** {@code end}: a named ending vajram. It takes its value over and ends it. */
       ENDING,
       /** {@code end { ... }}: the default end, called only by the runtime. */
@@ -84,19 +84,19 @@ public record ModelDef(
   /** The name the default end is registered under: {@code end} is a keyword, so no clash. */
   public static final String DEFAULT_END_NAME = "end";
 
-  /** The operation named {@code name}, if this model declares one. */
-  public @Nullable Operation operation(String name) {
-    for (Operation operation : operations) {
-      if (operation.name().equals(name)) {
-        return operation;
+  /** The method named {@code name}, if this model declares one. */
+  public @Nullable Method method(String name) {
+    for (Method method : methods) {
+      if (method.name().equals(name)) {
+        return method;
       }
     }
     return null;
   }
 
-  /** The vajram name an operation is registered under: {@code Model.operation}. */
-  public static String operationVajramName(String model, String operation) {
-    return model + "." + operation;
+  /** The vajram name a method is registered under: {@code Model.method}. */
+  public static String methodVajramName(String model, String method) {
+    return model + "." + method;
   }
 
   /** Whether this model is an error model: declared with {@code err}. Always a value model. */

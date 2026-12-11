@@ -13,60 +13,60 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Checks a model's body and its {@code impl} clause (see "Model operations", "End of life" and
- * "Models implementing models" in the language spec):
+ * Checks a model's body and its {@code impl} clause (see "Model methods", "End of life" and "Models
+ * implementing models" in the language spec):
  *
  * <ul>
- *   <li>Operation names are unique; only an object model has ending vajrams, and at most one
- *       default end.
+ *   <li>Method names are unique; only an object model has ending vajrams, and at most one default
+ *       end.
  *   <li>A model that implements another has its kind and {@code `explicitEnd}, repeats its fields,
- *       provides every operation it declares without a body, and is allowed by its {@code impl:}
+ *       provides every method it declares without a body, and is allowed by its {@code impl:}
  *       permission.
  * </ul>
  */
-final class OperationValidator {
+final class MethodValidator {
 
   private final SymbolTable table;
   private final Diagnostics diagnostics;
 
-  private OperationValidator(SymbolTable table, Diagnostics diagnostics) {
+  private MethodValidator(SymbolTable table, Diagnostics diagnostics) {
     this.table = table;
     this.diagnostics = diagnostics;
   }
 
   static void validate(SymbolTable table, Diagnostics diagnostics) {
-    OperationValidator validator = new OperationValidator(table, diagnostics);
+    MethodValidator validator = new MethodValidator(table, diagnostics);
     for (ModelFile file : table.models()) {
-      validator.validateOperations(file.model());
+      validator.validateMethods(file.model());
       if (file.model().implOf() != null) {
         validator.validateImpl(file);
       }
     }
   }
 
-  private void validateOperations(ModelDef model) {
+  private void validateMethods(ModelDef model) {
     Set<String> names = new HashSet<>();
     int defaultEnds = 0;
-    for (ModelDef.Operation operation : model.operations()) {
-      VajramDef vajram = operation.vajram();
-      if (operation.kind() == ModelDef.Operation.Kind.DEFAULT_END) {
+    for (ModelDef.Method method : model.methods()) {
+      VajramDef vajram = method.vajram();
+      if (method.kind() == ModelDef.Method.Kind.DEFAULT_END) {
         if (++defaultEnds == 2) {
           diagnostics.error(
               vajram.location(), "Model '" + model.name() + "' declares more than one default end");
         }
-      } else if (!names.add(operation.name())) {
+      } else if (!names.add(method.name())) {
         diagnostics.error(
             vajram.location(),
-            "Model '" + model.name() + "' declares operation '" + operation.name() + "' twice");
+            "Model '" + model.name() + "' declares method '" + method.name() + "' twice");
       }
-      if (operation.kind() != ModelDef.Operation.Kind.OPERATION && !model.isObject()) {
+      if (method.kind() != ModelDef.Method.Kind.METHOD && !model.isObject()) {
         diagnostics.error(
             vajram.location(),
             "Value model '"
                 + model.name()
                 + "' cannot have "
-                + (operation.kind() == ModelDef.Operation.Kind.ENDING
-                    ? "ending vajram '" + operation.name() + "'"
+                + (method.kind() == ModelDef.Method.Kind.ENDING
+                    ? "ending vajram '" + method.name() + "'"
                     : "a default end")
                 + ": only an object model's values are ended");
       }
@@ -133,11 +133,11 @@ final class OperationValidator {
                 + "'");
       }
     }
-    for (ModelDef.Operation operation : parent.operations()) {
-      if (operation.kind() != ModelDef.Operation.Kind.OPERATION || operation.hasBody()) {
+    for (ModelDef.Method method : parent.methods()) {
+      if (method.kind() != ModelDef.Method.Kind.METHOD || method.hasBody()) {
         continue;
       }
-      ModelDef.Operation provided = model.operation(operation.name());
+      ModelDef.Method provided = model.method(method.name());
       if (provided == null || !provided.hasBody()) {
         diagnostics.error(
             model.location(),
@@ -145,14 +145,14 @@ final class OperationValidator {
                 + model.name()
                 + "' implements '"
                 + parentName
-                + "', so it must provide operation '"
-                + operation.name()
+                + "', so it must provide method '"
+                + method.name()
                 + "'");
-      } else if (!sameSignature(operation, provided)) {
+      } else if (!sameSignature(method, provided)) {
         diagnostics.error(
             provided.vajram().location(),
-            "Operation '"
-                + operation.name()
+            "Method '"
+                + method.name()
                 + "' of '"
                 + model.name()
                 + "' must have the signature it has in '"
@@ -176,7 +176,7 @@ final class OperationValidator {
     return false;
   }
 
-  private static boolean sameSignature(ModelDef.Operation declared, ModelDef.Operation provided) {
+  private static boolean sameSignature(ModelDef.Method declared, ModelDef.Method provided) {
     VajramDef a = declared.vajram();
     VajramDef b = provided.vajram();
     return declared.mutableThis() == provided.mutableThis()

@@ -1332,11 +1332,10 @@ class RustCompilerGoldenTest {
                 tx + "*vj v(): string { t: Tx = begin(); t.commit(after = \"x\"); \"done\" }\n",
                 null),
             new Case(tx + "*vj v(): string { t: Tx = begin(); t.commit(after = \"x\") }\n", null),
-            // Operations.
+            // Methods.
             new Case(tx + "vj v(t: Tx): string { t.label() }\n", null),
             new Case(tx + "vj v(t: Tx): string { (t.label()) + \"!\" }\n", null),
-            new Case(
-                tx + "vj v(t: Tx): string { t.nope() }\n", "Model 'Tx' has no operation 'nope'"),
+            new Case(tx + "vj v(t: Tx): string { t.nope() }\n", "Model 'Tx' has no method 'nope'"),
             new Case(tx + "vj v(t: *Tx): void { t.*touch(); }\n", null),
             new Case(tx + "vj v(t: Tx): void { t.publish(topic = \"x\"); }\n", null),
             new Case(tx + "vj v(t: *Tx): void { t.touch(); }\n", "write '.*touch(...)'"),
@@ -1368,7 +1367,7 @@ class RustCompilerGoldenTest {
             new Case(
                 "`val model A(x: string) { vj f(): string; }\n"
                     + "`val model B(x: string) impl A\n",
-                "must provide operation 'f'"),
+                "must provide method 'f'"),
             new Case(
                 "`val model A(x: string)\n`val model B(y: string) impl A\n",
                 "repeats its field 'x: string'"),
@@ -1711,7 +1710,7 @@ class RustCompilerGoldenTest {
         new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
             .buildSource(Path.of("sites.keka"), source);
     var vajrams =
-        com.flipkart.krystal.keka.rust.resolve.OperationDesugarer.desugar(
+        com.flipkart.krystal.keka.rust.resolve.MethodDesugarer.desugar(
             parsed.vajrams(), parsed.models(), diagnostics);
     var table =
         com.flipkart.krystal.keka.rust.resolve.SymbolTable.build(

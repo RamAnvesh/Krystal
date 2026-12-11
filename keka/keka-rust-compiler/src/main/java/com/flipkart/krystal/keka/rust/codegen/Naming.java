@@ -8,8 +8,8 @@ public final class Naming {
   private Naming() {}
 
   /**
-   * A model's operation {@code Model.op} is the vajram {@code model__op}; a {@code .} cannot be
-   * part of a Rust name.
+   * A model's method {@code Model.op} is the vajram {@code model__op}; a {@code .} cannot be part
+   * of a Rust name.
    */
   public static String toSnakeCase(String camel) {
     StringBuilder sb = new StringBuilder();
@@ -41,7 +41,7 @@ public final class Naming {
     return modelName.replace('.', '_');
   }
 
-  /** Also turns the {@code .} of an operation's vajram name ({@code Model.op}) into {@code __}. */
+  /** Also turns the {@code .} of a method's vajram name ({@code Model.op}) into {@code __}. */
   public static String capitalize(String s) {
     String name = s.replace(".", "__");
     return name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);

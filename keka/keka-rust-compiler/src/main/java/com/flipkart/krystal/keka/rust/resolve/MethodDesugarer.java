@@ -31,13 +31,13 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Turns model operations into ordinary vajrams, so that every later check and the code generator
- * treat them like any other vajram (see "Model operations" in the language spec):
+ * Turns model methods into ordinary vajrams, so that every later check and the code generator treat
+ * them like any other vajram (see "Model methods" in the language spec):
  *
  * <ul>
- *   <li>An operation {@code op} of model {@code M} becomes a vajram named {@code M.op} whose first
+ *   <li>A method {@code op} of model {@code M} becomes a vajram named {@code M.op} whose first
  *       input is {@code this}: an immutable borrow of the value ({@code this: M}), a mutable borrow
- *       for an operation declared {@code *op} ({@code this: *M}), or the value itself for an ending
+ *       for a method declared {@code *op} ({@code this: *M}), or the value itself for an ending
  *       vajram ({@code this: `own M}). The default end borrows it mutably. Fields read by name
  *       become {@code this.field}.
  *   <li>A call on a value of a model, {@code x.op(a = 1)}, becomes a call of that vajram, {@code
@@ -47,9 +47,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>This runs on the parsed sources, before the symbol table is built, since it adds vajrams.
  */
-public final class OperationDesugarer {
+public final class MethodDesugarer {
 
-  /** The name of the value an operation is called on. */
+  /** The name of the value a method is called on. */
   public static final String THIS = "this";
 
   private final Map<String, ModelDef> models = new HashMap<>();
@@ -60,7 +60,7 @@ public final class OperationDesugarer {
 
   private SourceLocation location = new SourceLocation("<unknown>", 1, 1);
 
-  private OperationDesugarer(List<ModelFile> modelFiles, Diagnostics diagnostics) {
+  private MethodDesugarer(List<ModelFile> modelFiles, Diagnostics diagnostics) {
     this.diagnostics = diagnostics;
     for (ModelFile file : modelFiles) {
       models.putIfAbsent(file.model().name(), file.model());
@@ -77,31 +77,31 @@ public final class OperationDesugarer {
     }
   }
 
-  /** Returns {@code files}, rewritten, followed by one vajram for every operation with a body. */
+  /** Returns {@code files}, rewritten, followed by one vajram for every method with a body. */
   public static List<VajramFile> desugar(
       List<VajramFile> files, List<ModelFile> modelFiles, Diagnostics diagnostics) {
-    OperationDesugarer desugarer = new OperationDesugarer(modelFiles, diagnostics);
+    MethodDesugarer desugarer = new MethodDesugarer(modelFiles, diagnostics);
     List<VajramFile> result = new ArrayList<>();
     for (VajramFile file : files) {
       result.add(desugarer.rewrite(file, null));
     }
     for (ModelFile file : modelFiles) {
-      for (ModelDef.Operation operation : file.model().operations()) {
-        if (operation.hasBody()) {
-          result.add(desugarer.rewrite(operationFile(file, operation), file.model()));
+      for (ModelDef.Method method : file.model().methods()) {
+        if (method.hasBody()) {
+          result.add(desugarer.rewrite(methodFile(file, method), file.model()));
         }
       }
     }
     return result;
   }
 
-  /** The vajram an operation becomes, before its body is rewritten. */
-  private static VajramFile operationFile(ModelFile file, ModelDef.Operation operation) {
+  /** The vajram a method becomes, before its body is rewritten. */
+  private static VajramFile methodFile(ModelFile file, ModelDef.Method method) {
     ModelDef model = file.model();
-    VajramDef declared = operation.vajram();
-    boolean mutable = operation.mutableThis();
+    VajramDef declared = method.vajram();
+    boolean mutable = method.mutableThis();
     List<VajramAnnotation> annotations =
-        operation.kind() == ModelDef.Operation.Kind.ENDING
+        method.kind() == ModelDef.Method.Kind.ENDING
             ? List.of(new VajramAnnotation(ModelDef.OWN, List.of()))
             : List.of();
     TypeRef thisType = new TypeRef(model.name(), List.of(), false, false, false, false, mutable);
@@ -110,7 +110,7 @@ public final class OperationDesugarer {
     inputs.addAll(declared.inputs());
     VajramDef vajram =
         new VajramDef(
-            ModelDef.operationVajramName(model.name(), declared.name()),
+            ModelDef.methodVajramName(model.name(), declared.name()),
             declared.annotations(),
             List.copyOf(inputs),
             declared.outputType(),
@@ -132,7 +132,7 @@ public final class OperationDesugarer {
   // ---------------------------------------------------------------------------------------------
   // Vajrams
 
-  /** {@code model} is the model whose operation {@code file} is, or null. */
+  /** {@code model} is the model whose method {@code file} is, or null. */
   private VajramFile rewrite(VajramFile file, @Nullable ModelDef model) {
     VajramDef vajram = file.vajram();
     location = vajram.location();
@@ -183,7 +183,7 @@ public final class OperationDesugarer {
         rewritten);
   }
 
-  /** The model's field names, read by name inside its operations. */
+  /** The model's field names, read by name inside its methods. */
   private Set<String> fields = Set.of();
 
   private static Set<String> fieldNames(ModelDef model) {
@@ -192,14 +192,14 @@ public final class OperationDesugarer {
     return names;
   }
 
-  /** Inside an operation, a field is read by name, so no input, facet or local may hide it. */
+  /** Inside a method, a field is read by name, so no input, facet or local may hide it. */
   private void checkFieldNamesFree(ModelDef model, VajramDef vajram) {
     Set<String> fieldNames = fieldNames(model);
-    String operation = vajram.name();
-    if (fieldNames.contains(operation.substring(operation.lastIndexOf('.') + 1))) {
+    String method = vajram.name();
+    if (fieldNames.contains(method.substring(method.lastIndexOf('.') + 1))) {
       diagnostics.error(
           vajram.location(),
-          "Operation '" + operation + "' has the name of a field of model '" + model.name() + "'");
+          "Method '" + method + "' has the name of a field of model '" + model.name() + "'");
     }
     List<String> declared = new ArrayList<>();
     vajram.inputs().forEach(input -> declared.add(input.name()));
@@ -219,10 +219,10 @@ public final class OperationDesugarer {
             vajram.location(),
             "'"
                 + name
-                + "' in operation '"
-                + operation
+                + "' in method '"
+                + method
                 + "' hides the field of the same name: fields are read by name inside an"
-                + " operation, so choose another name");
+                + " method, so choose another name");
       }
     }
   }
@@ -302,22 +302,22 @@ public final class OperationDesugarer {
   }
 
   /**
-   * A single call of an operation, already rewritten to {@code M.op(this = x; ...)}, as a
-   * dependency invocation; null for anything else.
+   * A single call of a method, already rewritten to {@code M.op(this = x; ...)}, as a dependency
+   * invocation; null for anything else.
    */
   private @Nullable DependencyInvocation asInvocation(Expr value, SourceLocation at) {
     if (!(value instanceof Expr.FuncChain chain)
         || chain.calls().size() != 1
-        || !isOperationCall(chain.calls().get(0))
+        || !isMethodCall(chain.calls().get(0))
         || chain.calls().get(0).lambda() != null) {
       return null;
     }
     Expr.Call call = chain.calls().get(0);
     List<DepInputResolver> resolvers = new ArrayList<>();
-    ModelDef.Operation operation = operationOf(call.name());
+    ModelDef.Method method = methodOf(call.name());
     for (int index = 0; index < call.args().size(); index++) {
       String input = call.named() ? call.argNames().get(index) : positionalName(call, index);
-      boolean mutable = index == 0 && operation != null && operation.mutableThis();
+      boolean mutable = index == 0 && method != null && method.mutableThis();
       resolvers.add(
           new DepInputResolver.Stat(
               List.of(input), false, List.of(call.args().get(index)), List.of(mutable)));
@@ -326,27 +326,27 @@ public final class OperationDesugarer {
         false, call.name(), List.copyOf(resolvers), null, List.of(), at);
   }
 
-  /** The input an argument of a positional operation call binds to. */
+  /** The input an argument of a positional method call binds to. */
   private String positionalName(Expr.Call call, int index) {
-    ModelDef.Operation operation = operationOf(call.name());
-    if (index == 0 || operation == null) {
+    ModelDef.Method method = methodOf(call.name());
+    if (index == 0 || method == null) {
       return THIS;
     }
-    List<InputDecl> inputs = operation.vajram().inputs();
+    List<InputDecl> inputs = method.vajram().inputs();
     return index - 1 < inputs.size() ? inputs.get(index - 1).name() : "_" + index;
   }
 
-  private boolean isOperationCall(Expr.Call call) {
-    return operationOf(call.name()) != null;
+  private boolean isMethodCall(Expr.Call call) {
+    return methodOf(call.name()) != null;
   }
 
-  private ModelDef.@Nullable Operation operationOf(String vajramName) {
+  private ModelDef.@Nullable Method methodOf(String vajramName) {
     int dot = vajramName.lastIndexOf('.');
     if (dot < 0) {
       return null;
     }
     ModelDef model = models.get(vajramName.substring(0, dot));
-    return model == null ? null : model.operation(vajramName.substring(dot + 1));
+    return model == null ? null : model.method(vajramName.substring(dot + 1));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -384,7 +384,7 @@ public final class OperationDesugarer {
                   + use.name()
                   + "' as '"
                   + use.name()
-                  + "?' inside an operation is not supported yet: bind 'this."
+                  + "?' inside a method is not supported yet: bind 'this."
                   + use.name()
                   + "' to a local first");
         }
@@ -466,7 +466,7 @@ public final class OperationDesugarer {
 
   /**
    * {@code x.op(args).rest} on a value of a model becomes {@code M.op(this = x; args).rest}. On a
-   * value of a model, {@code .f(...)} is always an operation: a model has no other methods.
+   * value of a model, {@code .f(...)} is always a method: a model has no other methods.
    */
   private Expr rewriteChainedCall(Expr.ChainedCall chained) {
     Expr target = rewrite(chained.target());
@@ -481,18 +481,18 @@ public final class OperationDesugarer {
       if (chained.accessor() == Accessor.DOT_MUTABLE) {
         diagnostics.error(
             location,
-            "'.*' calls a model's operation that mutates its value, but the value it is written"
+            "'.*' calls a model's method that mutates its value, but the value it is written"
                 + " on is not a model's");
       }
       return new Expr.ChainedCall(target, chained.accessor(), (Expr.FuncChain) rewrite(chain));
     }
     Expr.Call first = chain.calls().get(0);
-    Expr.Call call = operationCall(model, first, target, chained.accessor());
+    Expr.Call call = methodCall(model, first, target, chained.accessor());
     Expr result = new Expr.FuncChain(List.of(call), List.of());
     if (chain.calls().size() == 1) {
       return result;
     }
-    // The rest of the chain continues off the operation's output.
+    // The rest of the chain continues off the method's output.
     Expr.FuncChain rest =
         new Expr.FuncChain(
             chain.calls().subList(1, chain.calls().size()),
@@ -500,38 +500,38 @@ public final class OperationDesugarer {
     return rewriteChainedCall(new Expr.ChainedCall(result, chain.connectors().get(0), rest));
   }
 
-  private Expr.Call operationCall(
+  private Expr.Call methodCall(
       ModelDef model, Expr.Call written, Expr receiver, Accessor accessor) {
     Expr.Call call = (Expr.Call) rewrite(written);
-    ModelDef.Operation operation = model.operation(call.name());
-    String vajramName = ModelDef.operationVajramName(model.name(), call.name());
-    if (operation == null || operation.kind() == ModelDef.Operation.Kind.DEFAULT_END) {
+    ModelDef.Method method = model.method(call.name());
+    String vajramName = ModelDef.methodVajramName(model.name(), call.name());
+    if (method == null || method.kind() == ModelDef.Method.Kind.DEFAULT_END) {
       diagnostics.error(
           location,
           "Model '"
               + model.name()
-              + "' has no operation '"
+              + "' has no method '"
               + call.name()
-              + "': on a value of a model, '.name(...)' calls one of the model's operations");
-    } else if (!operation.hasBody()) {
+              + "': on a value of a model, '.name(...)' calls one of the model's methods");
+    } else if (!method.hasBody()) {
       diagnostics.error(
           location,
-          "Operation '"
+          "Method '"
               + vajramName
               + "' has no body: calling it needs dispatch to the model's implementations, which"
               + " is not supported yet");
-    } else if (operation.mutableThis() && accessor != Accessor.DOT_MUTABLE) {
+    } else if (method.mutableThis() && accessor != Accessor.DOT_MUTABLE) {
       diagnostics.error(
           location,
-          "Operation '"
+          "Method '"
               + vajramName
               + "' mutates its value: write '.*"
               + call.name()
               + "(...)' so the change is visible at the call site");
-    } else if (!operation.mutableThis() && accessor == Accessor.DOT_MUTABLE) {
+    } else if (!method.mutableThis() && accessor == Accessor.DOT_MUTABLE) {
       diagnostics.error(
           location,
-          "'.*' lends the value as a mutable borrow, but operation '"
+          "'.*' lends the value as a mutable borrow, but method '"
               + vajramName
               + "' is not declared '*"
               + call.name()
@@ -542,14 +542,14 @@ public final class OperationDesugarer {
     args.addAll(call.args());
     List<String> argNames = new ArrayList<>();
     boolean positional =
-        operation != null && VajramAnnotation.has(operation.vajram().annotations(), "bindInputsBy");
+        method != null && VajramAnnotation.has(method.vajram().annotations(), "bindInputsBy");
     if (!positional) {
       argNames.add(THIS);
       argNames.addAll(call.argNames());
       if (!call.named() && !call.args().isEmpty()) {
         diagnostics.error(
             location,
-            "Operation '"
+            "Method '"
                 + vajramName
                 + "' binds its inputs by name: write '"
                 + call.name()
@@ -583,15 +583,15 @@ public final class OperationDesugarer {
       return null;
     }
     if (expr instanceof Expr.FuncChain chain && chain.calls().size() == 1) {
-      ModelDef.Operation operation = operationOf(chain.calls().get(0).name());
-      return operation == null ? null : operation.vajram().outputType();
+      ModelDef.Method method = methodOf(chain.calls().get(0).name());
+      return method == null ? null : method.vajram().outputType();
     }
     return null;
   }
 
   /**
-   * The declared type of {@code name}. With {@code localsOnly}, only names declared in the
-   * operation itself count (not the model's fields, which are in the outermost scope).
+   * The declared type of {@code name}. With {@code localsOnly}, only names declared in the method
+   * itself count (not the model's fields, which are in the outermost scope).
    */
   private @Nullable TypeRef lookup(String name, boolean localsOnly) {
     int index = 0;

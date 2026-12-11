@@ -406,14 +406,14 @@ public final class SymbolTable {
     return filesByVajramName.get(vajramName);
   }
 
-  /** The operation a vajram named {@code Model.operation} was declared as, or null. */
-  public ModelDef.@Nullable Operation operation(String vajramName) {
+  /** The method a vajram named {@code Model.method} was declared as, or null. */
+  public ModelDef.@Nullable Method method(String vajramName) {
     int dot = vajramName.lastIndexOf('.');
     if (dot < 0) {
       return null;
     }
     ModelDef model = model(vajramName.substring(0, dot));
-    return model == null ? null : model.operation(vajramName.substring(dot + 1));
+    return model == null ? null : model.method(vajramName.substring(dot + 1));
   }
 
   /**

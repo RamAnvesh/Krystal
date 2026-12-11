@@ -137,7 +137,7 @@ Every model has a **kind**, which says how its values may be used:
   There is no default: a model that declares neither is a compile error. An object model may also require its values
   to be [ended explicitly](#explicit-end), with `` `explicitEnd(Must) ``.
 * Kinds are declared on the model, not expressed as interfaces: they say how a model's values may be used, not what
-  operations they offer.
+  methods they offer.
 * **Value models** are for data. **Object models** represent resources, such as files, sockets, connections, or
   database snapshots. Object models with **`` `explicitEnd(Must) ``** represent resources whose use must end with an
   explicit decision, such as transactions.
@@ -147,8 +147,8 @@ Every model has a **kind**, which says how its values may be used:
   processes, and objects cannot. An object model can hold other objects. A model that holds an
   `` `explicitEnd(Must) `` value must itself be `` `explicitEnd(Must) ``.
 * **Identity and mutability are independent.** An object may be held as `T` or as `*T`, like any other value.
-  An operation that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
-  needs `s: *Socket`. An operation that does not (reading from a database snapshot) takes an immutable borrow, which
+  A method that changes its observable state needs a mutable borrow: reading from a socket advances it, so a read
+  needs `s: *Socket`. A method that does not (reading from a database snapshot) takes an immutable borrow, which
   concurrent calls can share.
 
 #### Implementations
@@ -171,9 +171,9 @@ Every model has a **kind**, which says how its values may be used:
   does not know whether its values must be ended, so it treats them as `Must`. It cannot let them go, only move them
   (return them, pass them on, or store them). A type parameter may declare `May` instead, and then accepts only types
   whose values may be dropped.
-* An operation of a generic model can be constrained on the model's type parameters (syntax undecided), so that it
+* A method of a generic model can be constrained on the model's type parameters (syntax undecided), so that it
   exists only for some instantiations. For example, `List.clear` exists only when the element type is `May`. Generic
-  code is checked for each instantiation (monomorphization). The constraint is declared on the operation, so that
+  code is checked for each instantiation (monomorphization). The constraint is declared on the method, so that
   calling `clear` on a `List<Transaction>` is an error at the call, not inside `List`.
 * **Variance.** An implementation is a subtype of its model, so:
     * an immutable borrow is covariant: a `List<Order#Json>` can be lent as a `List<Order>`;
@@ -284,11 +284,11 @@ vj finish(tx: `own Transaction; ok: bool): void~ { ... }         // takes it ove
 * **Containers accept every type.** A container that holds `Must` values is itself `Must`. It is ended by *draining*
   it: an iteration that hands each element over to be ended (syntax undecided).
 * Removing an element returns it, and the remover must end or move it.
-* Operations that would let elements go silently (`clear`, a `put` that overwrites, ignoring the value returned by a
+* Methods that would let elements go silently (`clear`, a `put` that overwrites, ignoring the value returned by a
   removal) exist only when the element type is `May` (see [Type parameters](#type-parameters)).
 * If a block fails while it owns the container, every remaining element's default end runs.
 * For example, a `List<T>` whose `T` is `Unknown` declares `` add(`own x: T) ``. A `List<Money>` and a `List<Socket>`
-  are ordinary lists with every operation. A `List<Transaction>` accepts any `Transaction`, is itself `Must`, and has
+  are ordinary lists with every method. A `List<Transaction>` accepts any `Transaction`, is itself `Must`, and has
   no `clear`.
 * Generic code cannot call a named ending vajram, because it does not know the type it holds. Elements are ended by
   code that knows their type, typically while draining:
@@ -437,7 +437,7 @@ never writes a move. (Values of `` `explicitEnd(Must) `` models follow additiona
   validates, computes derived fields, and, for an object model, acquires the resource (connects a socket, begins a
   transaction). Only the runtime calls `start`; user code never calls it directly.
 * **`start` runs when a value is constructed** (`new`), in the block that constructs it. No value exists before its
-  `start` succeeds, so no code, including the model's own operations, ever sees a value that has not been started.
+  `start` succeeds, so no code, including the model's own methods, ever sees a value that has not been started.
   This follows C++'s "resource acquisition is initialization".
 * **Purity.** A value model's `start` must be pure: deterministic, with no global mutations. The runtime may therefore
   run it again (for example to re-validate) or skip it (for example on `copy`). An object model's `start` may have
@@ -457,7 +457,7 @@ never writes a move. (Values of `` `explicitEnd(Must) `` models follow additiona
 
 #### End of life
 
-An object model may declare **ending vajrams** in its [body](#model-operations), with `end` (or `*end`) in place of
+An object model may declare **ending vajrams** in its [body](#model-methods), with `end` (or `*end`) in place of
 `vj`. Value models cannot. An ending vajram releases what the value holds: it closes a socket, commits or rolls back a
 transaction, or returns a connection to its pool.
 
@@ -546,10 +546,10 @@ error fails too, so nothing reads the partial data.
 #### Open questions
 
 * Syntax for: the `` `own `` annotation's name, draining a container, the kinds and `` `explicitEnd `` a type
-  parameter accepts, operations constrained on type parameters, naming user-declared implementations, `start`,
+  parameter accepts, methods constrained on type parameters, naming user-declared implementations, `start`,
   freezing, and blocks.
 * How the guarantees that `start` establishes are kept for mutable values (for example by running a value model's
-  `start` again when a `*T` is frozen, or by allowing mutation only through the model's own operations).
+  `start` again when a `*T` is frozen, or by allowing mutation only through the model's own methods).
 * Whether a scope that owns values with ending vajrams may suspend across `~~`, and how such a value shared by a
   whole vector of elements ends when some elements fail.
 * How the compiler determines retry safety and hedge safety.
@@ -620,9 +620,9 @@ model Money(amountMinor: int64; currency: string = "USD";)
   from another package is used through `import model Name from package;`.
 * A model can also be a [tagged union](#tagged-unions) of other models.
 
-#### Model operations
+#### Model methods
 
-A model declares the vajrams it defines, its **operations**, in a body after its fields:
+A model declares the vajrams it defines, its **methods**, in a body after its fields:
 
 ```keka
 `obj
@@ -638,7 +638,7 @@ acc.*deposit(amountMinor = 150)
 
 * **`this` is implicit**, and an immutable borrow of the value. It is never written among the inputs, so binding by
   name or by position never involves it. Fields are read by name.
-* **Two independent `*` markers.** A `*` before the operation's name says it mutates the value: it takes `this` as a
+* **Two independent `*` markers.** A `*` before the method's name says it mutates the value: it takes `this` as a
   mutable borrow, and is called with `.*` (`acc.*deposit(...)`). A `*` before `vj` says it has an external
   [effect](#effects): it changes state that neither the vajram nor the value owns (a database, a topic, a remote
   service).
@@ -650,28 +650,28 @@ acc.*deposit(amountMinor = 150)
   | `*vj publish()`   | No             | Yes             | `acc.publish()`    |
   | `*vj *transfer()` | Yes            | Yes             | `acc.*transfer()`  |
 
-  An operation takes `*this` when it changes state the value holds exclusively: its fields, or the part of a resource
+  A method takes `*this` when it changes state the value holds exclusively: its fields, or the part of a resource
   only it holds (a socket's stream position, a transaction's pending writes). State that others can also reach is
   external. Mutating `this` is visible in the signature, so its effect on the caller's data is inferred (see
   [Declaring and inferring `*`](#declaring-and-inferring-)), as for any mutable input.
-* An operation is called on a value: `acc.currentBalance()`. Its inputs bind as for any vajram. A call of an operation
+* A method is called on a value: `acc.currentBalance()`. Its inputs bind as for any vajram. A call of a method
   is a vajram call like any other: a dependency (`bal: int64 = acc.currentBalance();`), an unnamed facet
   (`acc.*deposit(amountMinor = 150);`), a delegated output, or an inline call within the limits of
   [Calling vajrams from logic blocks](#calling-vajrams-from-logic-blocks). The value it is called on is its `this`:
-  lent immutably, lent mutably for an operation declared `*name`, or taken over by an ending vajram. A mutable borrow
-  is marked at the call site, before the operation's name: `acc.*deposit(amountMinor = 150)`, on a value declared
-  `*Account`. Writing `.*` for an operation not declared `*name`, or leaving it out for one that is, is a compile
+  lent immutably, lent mutably for a method declared `*name`, or taken over by an ending vajram. A mutable borrow
+  is marked at the call site, before the method's name: `acc.*deposit(amountMinor = 150)`, on a value declared
+  `*Account`. Writing `.*` for a method not declared `*name`, or leaving it out for one that is, is a compile
   error.
-* Inside an operation, `this` names the value itself (to pass it on), and its fields are read by name. An input of the
-  operation cannot have a field's name, and an operation cannot have the name of a field.
-* **An operation without a body** is part of the model's contract: every implementation of the model provides it.
-* [Ending vajrams](#end-of-life) are operations declared with `end`. They always take the value over, so their name is
+* Inside a method, `this` names the value itself (to pass it on), and its fields are read by name. An input of the
+  method cannot have a field's name, and a method cannot have the name of a field.
+* **A method without a body** is part of the model's contract: every implementation of the model provides it.
+* [Ending vajrams](#end-of-life) are methods declared with `end`. They always take the value over, so their name is
   never marked with `*`. `*end` declares an ending vajram with an external effect, such as a commit.
 * Every vajram in a model's body has `this`: a model cannot yet declare a vajram that is not called on a value (such
   as `Account.parse(text = s)`).
 * **Clause order.** Fields, then `impl`, then `permit`, then the body. A [union](#tagged-unions) lists its variants in
-  the body first, then its operations.
-* Operations of a model that implements another model, declared in a separate block or file (as Rust's `impl` blocks
+  the body first, then its methods.
+* Methods of a model that implements another model, declared in a separate block or file (as Rust's `impl` blocks
   are), are a [candidate feature](#separate-implementation-blocks).
 
 #### Models implementing models
@@ -696,8 +696,8 @@ model PgOrder(id: string; amountMinor: int64; items: List<Item>; version: int64;
 
 * **An implementation repeats its model's fields**, and may add its own (`version`, `rowId`), as a vajram
   implementation repeats its [trait's](#vajram-trait) signature.
-* It has its model's kind and `` `explicitEnd `` (see [Implementations](#implementations)), provides every operation
-  of the model that has no body, and may add operations, including ending vajrams.
+* It has its model's kind and `` `explicitEnd `` (see [Implementations](#implementations)), provides every method
+  of the model that has no body, and may add methods, including ending vajrams.
 * **Permission.** The model's `impl:` permission must allow the implementation. Only the direct parent is checked:
   `PgOrder` needs `StoredOrder`'s permission, not `Order`'s.
 * Subtyping is transitive: a `PgOrder` can be used wherever a `StoredOrder` or an `Order` is expected.
@@ -1277,7 +1277,7 @@ vj addMoney(a: Money, b: Money): Money? { ... }
 
 `*vj` marks a vajram that has an external effect. `*` means mutation throughout the language, and is always written
 before what it marks: `x: *T` is a mutable value, `x = *items` lends one mutably, `vj *deposit` mutates the value an
-operation is called on, and `*vj` mutates state outside its scope that is not lent to it.
+method is called on, and `*vj` mutates state outside its scope that is not lent to it.
 
 | Source of the effect                                                   | `*`                                                            |
 |------------------------------------------------------------------------|----------------------------------------------------------------|
@@ -1338,7 +1338,7 @@ same separator:
 * A positional call passes exactly one argument per input.
 * **Bare calls are vajram calls.** In a logic block, a bare `f(...)` calls a vajram, or a [lambda](#lambdas) held by a
   local, facet or input named `f`. `x.f(...)` on a value of a model calls the model's
-  [operation](#model-operations) `f`, and is a compile error if the model has none. Code in the target language is
+  [method](#model-methods) `f`, and is a compile error if the model has none. Code in the target language is
   reachable only as a method call on a value that is not a model: `s.f(...)` on a `string`, a `List` or an injected
   type.
 * Dependency invocations bind by name, as described in [The dependency Facet](#the-dependency-facet). How a vajram
@@ -1995,7 +1995,7 @@ literature on object initialization, for example the *free* and *committed* obje
 | Started | `T`       | `*T`    |
 | Draft   | `%T`      | `*%T`   |
 
-* A draft's fields can be read, and a mutable draft's fields written directly. The model's operations are not
+* A draft's fields can be read, and a mutable draft's fields written directly. The model's methods are not
   available on a draft. Starting a draft runs `start`. Starting `*%T` consumes it; starting `%T` does not, so one
   immutable draft can be started many times.
 * An object model would get its identity when it starts, so its draft would be plain data that can be copied and
@@ -2226,19 +2226,19 @@ immutable and mutable borrows. Whether `w` returns as a borrow mode is an open q
 A write-only reference (`w`) is a third kind of reference to a place (a model field, a local, or a facet slot). Through
 it the holder can change the place but can never observe its contents.
 
-"Observe" covers everything the holder gets back from an operation: its return value and any error it raises. The
-implementation of an operation may read the place internally, for example to find the end of a list. Nothing it reads
+"Observe" covers everything the holder gets back from a method: its return value and any error it raises. The
+implementation of a method may read the place internally, for example to find the end of a list. Nothing it reads
 may reach the holder. A `w` reference can be dropped without being written.
 
-#### Write operations
+#### Write methods
 
-Only write operations can be called through a `w` reference. A type declares which of its operations are write
-operations, and the compiler checks each declaration: the operation returns nothing derived from the place's contents,
+Only write methods can be called through a `w` reference. A type declares which of its methods are write
+methods, and the compiler checks each declaration: the method returns nothing derived from the place's contents,
 and it cannot fail for a reason that depends on them.
 
 Built-in types have this fixed set:
 
-| Operation                  | Write operation? | Reason                                                 |
+| Method                     | Write method?    | Reason                                                 |
 |----------------------------|------------------|--------------------------------------------------------|
 | Overwrite the place        | yes              | returns nothing about the old value                    |
 | `List` append              | yes              | returns nothing, not even the new index                |
@@ -2247,9 +2247,9 @@ Built-in types have this fixed set:
 | `List` set at an index     | no               | an out-of-bounds error reveals the length              |
 | insert, remove, and others | no               | depend on or reveal the contents                       |
 
-* **Errors count as reads.** A bounded list whose append fails when full reveals its size. A write operation is either
+* **Errors count as reads.** A bounded list whose append fails when full reveals its size. A write method is either
   infallible or fails only for reasons unrelated to the contents.
-* User models and object models (for example a message producer) declare their own write operations under the same
+* User models and object models (for example a message producer) declare their own write methods under the same
   check.
 
 #### Sharing
@@ -2257,9 +2257,9 @@ Built-in types have this fixed set:
 * Concurrent dependency calls (see [References across awaits](#references-across-awaits)) may each receive a `w`
   reference to the same place. Each reference stays live for its whole call, across every await in it. No holder can
   read, so no holder can see the place change under it.
-* A write operation must not suspend. It runs from start to finish before any other operation starts, so concurrent
+* A write method must not suspend. It runs from start to finish before any other method starts, so concurrent
   holders never interleave inside one.
-* Sharing needs all holders to run in one sequential scope, in which the runtime never runs two operations at the same
+* Sharing needs all holders to run in one sequential scope, in which the runtime never runs two methods at the same
   time. Interleaving at awaits is allowed. Across sequential scopes (for example across threads), a `w` reference is
   **unique**: while one exists, no other reference of any kind to that place, or to any part or parent of it, may exist.
 * A reference to a field or element counts as a reference to its whole parent.
@@ -2270,14 +2270,14 @@ The compiler checks these rules statically against the facet graph, not source o
 
 #### Ordering of shared writers
 
-Write operations differ in whether their order changes the result:
+Write methods differ in whether their order changes the result:
 
 * Appends commute up to order: in any order, the list ends up with the same elements.
 * `Set` adds commute fully.
 * `Map` puts commute when their keys differ. The compiler treats them as commuting only when it can prove this.
 * Overwrites commute with nothing. An overwrite after appends discards them.
 
-Shared writers may be left unordered by the facet graph only if all their operations commute with each other.
+Shared writers may be left unordered by the facet graph only if all their methods commute with each other.
 Otherwise the compiler requires a graph edge between them.
 
 When unordered appends run in an order decided at runtime, the relative order of elements from different writers is
@@ -2350,7 +2350,7 @@ through a `w List<Dog>` can be given a `w List<Animal>`.
 
 * Memory safety does not depend on this feature. Sharing is safe because no holder can read.
 * It is not yet verified that Krystex runs concurrent dependency calls in one sequential scope. If it can run them on
-  different threads, shared `w` references need write operations that are safe across threads.
+  different threads, shared `w` references need write methods that are safe across threads.
 * Appends from different threads to one destination are not covered. They need a hand-off, such as moving a
   scope-local buffer into a multi-producer channel whose single consumer owns the destination. The channel's
   correctness is a trusted runtime claim that the type system cannot check.
@@ -2409,7 +2409,7 @@ Open questions:
 
 ### Separate implementation blocks
 
-**Status:** candidate. A model that implements another model declares the parent's operations in its own body (see
-[Model operations](#model-operations)). Declaring them instead in a separate block, possibly in another file, as Rust's
+**Status:** candidate. A model that implements another model declares the parent's methods in its own body (see
+[Model methods](#model-methods)). Declaring them instead in a separate block, possibly in another file, as Rust's
 `impl` blocks are, would let one model implement several contracts, and let an implementation be added without editing
 the model. Whether `impl` should be such a block, for models and for vajram traits, is to be discussed.

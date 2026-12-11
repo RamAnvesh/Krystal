@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.flipkart.krystal.keka.rust.diag.Diagnostics;
 import com.flipkart.krystal.keka.rust.parse.AstBuilder;
-import com.flipkart.krystal.keka.rust.resolve.OperationDesugarer;
+import com.flipkart.krystal.keka.rust.resolve.MethodDesugarer;
 import com.flipkart.krystal.keka.rust.resolve.Resolver;
 import com.flipkart.krystal.keka.rust.resolve.SymbolTable;
 import java.nio.file.Path;
@@ -28,7 +28,7 @@ class UnionsTest {
   private static String diagnose(String source) {
     Diagnostics diagnostics = new Diagnostics();
     var parsed = new AstBuilder(diagnostics).buildSource(Path.of("unions.keka"), source);
-    var vajrams = OperationDesugarer.desugar(parsed.vajrams(), parsed.models(), diagnostics);
+    var vajrams = MethodDesugarer.desugar(parsed.vajrams(), parsed.models(), diagnostics);
     var table = SymbolTable.build(vajrams, parsed.annotationDefs(), parsed.models(), diagnostics);
     Resolver.validate(vajrams, table, diagnostics);
     return diagnostics.all().toString();

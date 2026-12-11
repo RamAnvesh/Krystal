@@ -30,9 +30,9 @@ type_def : annotation_def;
 // Fields
 // are separated by `;` (a trailing `;` is allowed), may carry annotations and a constant default,
 // and may be errable (`T?`: a value, an error or nil). Then, in order: `impl Parent` (the model it
-// implements), `permit <usage> impl:<level>`, and a body of operations in braces.
+// implements), `permit <usage> impl:<level>`, and a body of methods in braces.
 // A tagged union (`union) lists its variants in braces instead: `Card;` names an existing model, and
-// `Cash(amount: int64);` or `Unknown();` declares a model inside the union. Its operations follow
+// `Cash(amount: int64);` or `Unknown();` declares a model inside the union. Its methods follow
 // the variants.
 // An error model is declared with `err` in place of `model` (`err NotFound(id: string)`, or
 // `` `union err StatementError { NotFound; TooLate(); } ``): it is always a value model.
@@ -43,17 +43,17 @@ model_def: annotation* (MODEL | ERR) ID
 
 model_impl: IMPL ID;
 
-// An operation of a model: a vajram called on a value, `acc.currentBalance()`. `this` is implicit,
-// an immutable borrow of the value; an operation that mutates it marks its name with `*`, as it is
+// A method of a model: a vajram called on a value, `acc.currentBalance()`. `this` is implicit,
+// an immutable borrow of the value; a method that mutates it marks its name with `*`, as it is
 // called: `vj *deposit(amountMinor: int64)`, called `acc.*deposit(...)`. `*vj` (an external
 // effect) and `*name` (mutates the value) are independent.
-// An operation without a body (`;`) must be provided by every implementation of the model.
+// A method without a body (`;`) must be provided by every implementation of the model.
 // An ending vajram (`end commit(...)`, `*end` for an effect) takes the value over and ends it.
 // The default end (`end { ... }`, `*end ~<E> { ... }`) has no name, no inputs and no output type:
 // only the runtime calls it.
-model_member: operation_def | ending_def | default_end_def;
+model_member: method_def | ending_def | default_end_def;
 
-operation_def: annotation* MUTATION? VJ MUTATION? ID inputs_decl output_decl injection_decl? permissions? (vajram_body | SEMI);
+method_def: annotation* MUTATION? VJ MUTATION? ID inputs_decl output_decl injection_decl? permissions? (vajram_body | SEMI);
 
 ending_def: annotation* MUTATION? END ID inputs_decl output_decl injection_decl? permissions? vajram_body;
 
@@ -312,7 +312,7 @@ model_arg: ID ASSIGN expr;
 
 array_expr: '[' (expr COMMA)* expr? ']';
 
-// `.*` calls an operation that mutates its value, lending the value as a mutable borrow:
+// `.*` calls a method that mutates its value, lending the value as a mutable borrow:
 // `acc.*deposit(amountMinor = 150)`.
 accessor : (SOON | ERRABLE | DOT | DOT MUTATION | SOON DOT | ERRABLE DOT | SOON ERRABLE DOT | SOON ERRABLE);
 

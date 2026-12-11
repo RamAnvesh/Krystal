@@ -40,13 +40,13 @@ import com.flipkart.krystal.keka.KekaParser.Inputs_listContext;
 import com.flipkart.krystal.keka.KekaParser.Keka_fileContext;
 import com.flipkart.krystal.keka.KekaParser.Local_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Logic_blockContext;
+import com.flipkart.krystal.keka.KekaParser.Method_defContext;
 import com.flipkart.krystal.keka.KekaParser.Model_defContext;
 import com.flipkart.krystal.keka.KekaParser.Model_fieldContext;
 import com.flipkart.krystal.keka.KekaParser.Model_field_listContext;
 import com.flipkart.krystal.keka.KekaParser.Model_memberContext;
 import com.flipkart.krystal.keka.KekaParser.Non_param_typeContext;
 import com.flipkart.krystal.keka.KekaParser.NowTypeContext;
-import com.flipkart.krystal.keka.KekaParser.Operation_defContext;
 import com.flipkart.krystal.keka.KekaParser.Output_logicContext;
 import com.flipkart.krystal.keka.KekaParser.Param_listContext;
 import com.flipkart.krystal.keka.KekaParser.Permission_levelContext;
@@ -199,9 +199,9 @@ public final class AstBuilder {
         implPermission = toImplPermission(ctx.permissions().impl_permission());
       }
     }
-    List<ModelDef.Operation> operations = new ArrayList<>();
+    List<ModelDef.Method> methods = new ArrayList<>();
     for (Model_memberContext member : ctx.model_member()) {
-      operations.add(toOperation(member));
+      methods.add(toMethod(member));
     }
     return new ModelDef(
         ctx.ID().getText(),
@@ -213,7 +213,7 @@ public final class AstBuilder {
         ctx.model_impl() == null ? null : ctx.model_impl().ID().getText(),
         usage,
         implPermission,
-        List.copyOf(operations));
+        List.copyOf(methods));
   }
 
   private ModelDef.ImplPermission toImplPermission(Impl_permissionContext ctx) {
@@ -223,10 +223,10 @@ public final class AstBuilder {
     return new ModelDef.ImplPermission(null, ctx.ID().stream().map(TerminalNode::getText).toList());
   }
 
-  /** A vajram in a model's body: an operation, a named ending vajram, or the default end. */
-  private ModelDef.Operation toOperation(Model_memberContext member) {
-    if (member.operation_def() != null) {
-      Operation_defContext ctx = member.operation_def();
+  /** A vajram in a model's body: a method, a named ending vajram, or the default end. */
+  private ModelDef.Method toMethod(Model_memberContext member) {
+    if (member.method_def() != null) {
+      Method_defContext ctx = member.method_def();
       List<InputDecl> inputs =
           ctx.inputs_decl().inputs_list() == null
               ? List.of()
@@ -245,8 +245,8 @@ public final class AstBuilder {
               ctx.permissions(),
               ctx.vajram_body(),
               loc(ctx));
-      return new ModelDef.Operation(
-          ModelDef.Operation.Kind.OPERATION, mutableThis, ctx.vajram_body() != null, vajram);
+      return new ModelDef.Method(
+          ModelDef.Method.Kind.METHOD, mutableThis, ctx.vajram_body() != null, vajram);
     }
     if (member.ending_def() != null) {
       Ending_defContext ctx = member.ending_def();
@@ -267,7 +267,7 @@ public final class AstBuilder {
               ctx.permissions(),
               ctx.vajram_body(),
               loc(ctx));
-      return new ModelDef.Operation(ModelDef.Operation.Kind.ENDING, false, true, vajram);
+      return new ModelDef.Method(ModelDef.Method.Kind.ENDING, false, true, vajram);
     }
     Default_end_defContext ctx = member.default_end_def();
     var suffix = ctx.completion_suffix();
@@ -294,26 +294,26 @@ public final class AstBuilder {
             null,
             ctx.vajram_body(),
             loc(ctx));
-    return new ModelDef.Operation(ModelDef.Operation.Kind.DEFAULT_END, true, true, vajram);
+    return new ModelDef.Method(ModelDef.Method.Kind.DEFAULT_END, true, true, vajram);
   }
 
   /**
-   * The {@code *} of an operation: before {@code vj} it declares an external effect ({@code *vj}),
+   * The {@code *} of a method: before {@code vj} it declares an external effect ({@code *vj}),
    * before the name it mutates the value ({@code vj *deposit}). Returns whether it mutates the
    * value.
    */
-  private static boolean mutatesThis(Operation_defContext ctx) {
+  private static boolean mutatesThis(Method_defContext ctx) {
     int vj = ctx.VJ().getSymbol().getTokenIndex();
     return ctx.MUTATION().stream().anyMatch(star -> star.getSymbol().getTokenIndex() > vj);
   }
 
-  /** Whether an operation declares an external effect: {@code *vj}. */
-  private static boolean declaresEffect(Operation_defContext ctx) {
+  /** Whether a method declares an external effect: {@code *vj}. */
+  private static boolean declaresEffect(Method_defContext ctx) {
     int vj = ctx.VJ().getSymbol().getTokenIndex();
     return ctx.MUTATION().stream().anyMatch(star -> star.getSymbol().getTokenIndex() < vj);
   }
 
-  /** The name of the value an operation is called on. */
+  /** The name of the value a method is called on. */
   private static final String THIS = "this";
 
   private List<ModelDef.FieldDecl> toModelFields(@Nullable Model_field_listContext ctx) {
@@ -451,8 +451,8 @@ public final class AstBuilder {
   }
 
   /**
-   * A vajram, or an operation in a model's body. {@code body} is null for an operation without one:
-   * its output block is empty.
+   * A vajram, or a method in a model's body. {@code body} is null for a method without one: its
+   * output block is empty.
    */
   private VajramDef toVajramDef(
       List<AnnotationContext> annotationContexts,
@@ -640,8 +640,7 @@ public final class AstBuilder {
   private InputDecl toInput(Input_declarationContext decl) {
     if (THIS.equals(decl.ID().getText())) {
       diagnostics.error(
-          loc(decl),
-          "'this' is implicit in a model's operation, and cannot name an input elsewhere");
+          loc(decl), "'this' is implicit in a model's method, and cannot name an input elsewhere");
     }
     return new InputDecl(
         decl.annotation().stream().map(this::toVajramAnnotation).toList(),
@@ -1031,7 +1030,7 @@ public final class AstBuilder {
         Accessor accessor = toAccessor(ctx.accessor());
         if (accessor == Accessor.DOT_MUTABLE) {
           diagnostics.error(
-              loc(ctx), "'.*' calls an operation that mutates its value: write '.*name(...)'");
+              loc(ctx), "'.*' calls a method that mutates its value: write '.*name(...)'");
         }
         return new Expr.MemberAccess(target, accessor, ctx.ID(0).getText());
       }

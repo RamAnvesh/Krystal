@@ -124,22 +124,22 @@ final class OwnershipValidator {
       invocations.add(delegate.invocation());
     }
     for (DependencyInvocation invocation : invocations) {
-      ModelDef.Operation operation = table.operation(invocation.vajramName());
-      if (operation == null || operation.kind() != ModelDef.Operation.Kind.ENDING) {
+      ModelDef.Method method = table.method(invocation.vajramName());
+      if (method == null || method.kind() != ModelDef.Method.Kind.ENDING) {
         continue;
       }
       for (DepInputResolver resolver : invocation.resolvers()) {
         if (resolver instanceof DepInputResolver.Stat stat
-            && stat.targetInputs().equals(List.of(OperationDesugarer.THIS))
+            && stat.targetInputs().equals(List.of(MethodDesugarer.THIS))
             && stat.values().size() == 1
             && stat.values().get(0) instanceof Expr.VarUse use) {
           endedExplicitly.add(use.name());
         }
       }
     }
-    ModelDef.Operation self = table.operation(vajram.name());
-    if (self != null && self.kind() == ModelDef.Operation.Kind.ENDING) {
-      endedHere.add(OperationDesugarer.THIS);
+    ModelDef.Method self = table.method(vajram.name());
+    if (self != null && self.kind() == ModelDef.Method.Kind.ENDING) {
+      endedHere.add(MethodDesugarer.THIS);
     }
   }
 
