@@ -40,7 +40,6 @@ public final class SymbolTable {
       Map.of(
           ModelDef.VAL, builtIn(ModelDef.VAL, "MODEL"),
           ModelDef.OBJ, builtIn(ModelDef.OBJ, "MODEL"),
-          ModelDef.MUST_CONSUME, builtIn(ModelDef.MUST_CONSUME, "MODEL"),
           ModelDef.UNION, builtIn(ModelDef.UNION, "MODEL"),
           ModelDef.OWN, builtIn(ModelDef.OWN, "INPUT", "FACET"),
           EffectValidator.PURE, builtIn(EffectValidator.PURE, "VAJRAM"),
@@ -140,7 +139,7 @@ public final class SymbolTable {
                 annotation ->
                     annotation.name().equals(ModelDef.VAL)
                         || annotation.name().equals(ModelDef.OBJ)
-                        || annotation.name().equals(ModelDef.MUST_CONSUME))
+                        || annotation.name().equals(ModelDef.EXPLICIT_END))
             .toList();
     for (ModelDef.Variant variant : union.variants()) {
       if (!variant.isInline()) {
@@ -405,6 +404,16 @@ public final class SymbolTable {
 
   public @Nullable VajramFile lookup(String vajramName) {
     return filesByVajramName.get(vajramName);
+  }
+
+  /** The operation a vajram named {@code Model.operation} was declared as, or null. */
+  public ModelDef.@Nullable Operation operation(String vajramName) {
+    int dot = vajramName.lastIndexOf('.');
+    if (dot < 0) {
+      return null;
+    }
+    ModelDef model = model(vajramName.substring(0, dot));
+    return model == null ? null : model.operation(vajramName.substring(dot + 1));
   }
 
   /**

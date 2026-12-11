@@ -1057,11 +1057,11 @@ class RustCompilerGoldenTest {
         `target(kinds = [OUTPUT]) `type outTag
         `target(kinds = [FACET]) `type facetTag
         `target(kinds = [DEPENDENCY]) `type depTag
-        `target(kinds = [CALLERS]) `type callersTag
+        `target(kinds = [USAGE]) `type callersTag
         `target(kinds = [INJECTION]) `type injTag
         vj other(a: string): string { a }
         @@VAJRAM@@ vj v(a: @@INPUT@@ string): @@OUTPUT@@ string
-            inject (logger: @@INJECTION@@ Logger) permit @@CALLERS@@ public {
+            inject (logger: @@INJECTION@@ Logger) permit @@USAGE@@ public {
           x: @@FACET@@ string = "a";
           d: @@DEPENDENCY@@ string = other(a = "x");
           d
@@ -1075,7 +1075,7 @@ class RustCompilerGoldenTest {
             "OUTPUT", "`outTag",
             "FACET", "`facetTag",
             "DEPENDENCY", "`depTag",
-            "CALLERS", "`callersTag",
+            "USAGE", "`callersTag",
             "INJECTION", "`injTag");
     java.util.Map<String, String> siteNames =
         java.util.Map.of(
@@ -1085,7 +1085,7 @@ class RustCompilerGoldenTest {
             "OUTPUT", "an output",
             "FACET", "a facet",
             "DEPENDENCY", "a dependency",
-            "CALLERS", "a permit declaration",
+            "USAGE", "the usage of a permit clause",
             "INJECTION", "an injection");
     // Every annotation at its own site is accepted.
     assertThat(diagnoseSource(fill(template, correct)).all().toString()).isEqualTo("[]");
@@ -1219,11 +1219,16 @@ class RustCompilerGoldenTest {
   void validatesKindsAndOwnership() {
     record Case(String source, String expectedError) {}
     String tx =
-        "`obj `MustConsume model Tx(id: string)\n"
+        "`obj `explicitEnd(Must) model Tx(id: string) {\n"
+            + "  *end commit(after: string): string { after }\n"
+            + "  vj *touch(): void {{ }}\n"
+            + "  *vj publish(topic: string): void {{ }}\n"
+            + "  vj label(): string { id }\n"
+            + "}\n"
             + "vj begin(): Tx { new Tx(id = \"t\") }\n"
             + "vj work(tx: *Tx): string { tx.id }\n"
             + "vj peek(tx: Tx): string { tx.id }\n"
-            + "vj commit(tx: `own Tx; after: string): string { after }\n";
+            + "vj finish(tx: `own Tx; after: string): string { tx.commit(after = after) }\n";
     String list =
         "`val model Item(name: string)\n"
             + "vj fill(items: *List<Item>): string { \"ok\" }\n"
@@ -1234,7 +1239,10 @@ class RustCompilerGoldenTest {
             // Kinds.
             new Case("model A(x: string)\n", "must declare its kind"),
             new Case("`val `obj model A(x: string)\n", "declares both `val and `obj"),
-            new Case("`val `MustConsume model A(x: string)\n", "only an object model can be"),
+            new Case("`val `explicitEnd(Must) model A(x: string)\n", "only an object model can be"),
+            new Case("`obj `MustConsume model A(x: string)\n", "is now `explicitEnd(Must)"),
+            new Case("`obj `explicitEnd(May) model A(x: string)\n", "May) by default"),
+            new Case("`obj `explicitEnd(Unknown) model A(x: string)\n", "only on type parameters"),
             new Case(
                 "`obj model S(x: string)\n`val model V(s: S)\n",
                 "Value model 'V' cannot hold an object"),
@@ -1243,11 +1251,11 @@ class RustCompilerGoldenTest {
                 "Value model 'V' cannot hold an object"),
             new Case("`obj model S(x: string)\n`obj model H(s: S)\n", null),
             new Case(
-                "`obj `MustConsume model T(x: string)\n`obj model H(t: T)\n",
-                "so it must be `MustConsume too"),
+                "`obj `explicitEnd(Must) model T(x: string)\n`obj model H(t: T)\n",
+                "so it must be `explicitEnd(Must) too"),
             new Case(
-                "`obj `MustConsume model T(x: string)\n`obj model H(t: List<T>)\n",
-                "containers of must-consume values are not supported yet"),
+                "`obj `explicitEnd(Must) model T(x: string)\n`obj model H(t: List<T>)\n",
+                "containers of such values are not supported yet"),
             new Case("`val model A(x: *string)\n", "cannot be marked '*'"),
             new Case(
                 "`val model A(x: string)\nvj v(a: List<*A>): void {{ }}\n",
@@ -1285,38 +1293,93 @@ class RustCompilerGoldenTest {
                 list
                     + "vj v(): string { items: *List<Item> = []; a: string = fill(items = *items); b: string = readAfter(items = items; after = a); b }\n",
                 null),
-            // Must-consume values.
+            // Values that must be ended explicitly.
             new Case(
                 tx
-                    + "vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = w); c }\n",
+                    + "*vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = t.commit(after = w); c }\n",
                 null),
             new Case(
                 tx + "vj v(): string { t: Tx = begin(); p: string = peek(tx = t); p }\n",
-                "is never consumed"),
+                "must be ended explicitly, but is never ended or moved"),
             new Case(
                 tx
-                    + "vj v(): string { t: Tx = begin(); a: string = commit(tx = t; after = \"x\"); b: string = commit(tx = t; after = a); b }\n",
-                "is consumed more than once"),
+                    + "*vj v(): string { t: Tx = begin(); a: string = t.commit(after = \"x\"); b: string = t.commit(after = a); b }\n",
+                "is ended or moved more than once"),
             new Case(
                 tx
-                    + "vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = commit(tx = t; after = \"x\"); c }\n",
-                "every use must complete before the value is consumed"),
+                    + "*vj v(): string { t: *Tx = begin(); w: string = work(tx = *t); c: string = t.commit(after = \"x\"); c }\n",
+                "every use must complete before that"),
             new Case(
                 tx
-                    + "vj v(): string { t: Tx = begin(); c: string = commit(tx = t; after = \"x\"); t.id }\n",
-                "every use must complete before the value is consumed"),
+                    + "*vj v(): string { t: Tx = begin(); c: string = t.commit(after = \"x\"); t.id }\n",
+                "every use must complete before that"),
             new Case(
-                tx + "vj v(t: Tx): string { c: string = commit(tx = t; after = \"x\"); c }\n",
-                "'t' is borrowed, so it cannot be consumed"),
-            new Case(tx + "vj v(t: `own Tx): string { \"done\" }\n", null),
+                tx + "*vj v(t: Tx): string { c: string = t.commit(after = \"x\"); c }\n",
+                "'t' is borrowed, so it cannot be ended or moved"),
+            new Case(
+                tx + "vj v(t: `own Tx): string { \"done\" }\n",
+                "'t' (Tx) must be ended explicitly"),
             new Case(tx + "vj v(): Tx { t: Tx = begin(); t }\n", null),
             new Case(
                 tx + "vj v(): string { t: Tx = begin(); alias: Tx = t; \"x\" }\n",
-                "'t' (Tx) is never consumed"),
+                "'t' (Tx) must be ended explicitly"),
             new Case(
                 tx
-                    + "vj v(): string { t: Tx = begin(); mine: `own Tx = t; c: string = commit(tx = mine; after = \"x\"); c }\n",
-                null))) {
+                    + "*vj v(): string { t: Tx = begin(); mine: `own Tx = t; c: string = finish(tx = mine; after = \"x\"); c }\n",
+                null),
+            // Ending through an unnamed facet, or by delegating the output.
+            new Case(
+                tx + "*vj v(): string { t: Tx = begin(); t.commit(after = \"x\"); \"done\" }\n",
+                null),
+            new Case(tx + "*vj v(): string { t: Tx = begin(); t.commit(after = \"x\") }\n", null),
+            // Operations.
+            new Case(tx + "vj v(t: Tx): string { t.label() }\n", null),
+            new Case(tx + "vj v(t: Tx): string { (t.label()) + \"!\" }\n", null),
+            new Case(
+                tx + "vj v(t: Tx): string { t.nope() }\n", "Model 'Tx' has no operation 'nope'"),
+            new Case(tx + "vj v(t: *Tx): void { t.*touch(); }\n", null),
+            new Case(tx + "vj v(t: Tx): void { t.publish(topic = \"x\"); }\n", null),
+            new Case(tx + "vj v(t: *Tx): void { t.touch(); }\n", "write '.*touch(...)'"),
+            new Case(tx + "vj v(t: Tx): string { t.*label() }\n", "is not declared '*label'"),
+            new Case(tx + "vj v(t: Tx): void { t.*touch(); }\n", "'t' is not mutable"),
+            new Case(
+                "`val model A(x: string) { end close(): void {{ }} }\n",
+                "Value model 'A' cannot have ending vajram 'close'"),
+            new Case(
+                "`obj model A(x: string) { end { } *end { } }\n",
+                "declares more than one default end"),
+            new Case(
+                "`val model A(x: string) { vj x(): string { \"s\" } }\n",
+                "has the name of a field"),
+            new Case(
+                "`val model A(x: string) { vj f(x: string): string { x } }\n",
+                "hides the field of the same name"),
+            new Case("`val model A(x: string) { *vj *f(): string { x } }\n", null),
+            new Case("`val model A(x: string) { vj *f(): string { x } }\n", null),
+            new Case(
+                "`val model A(x: string) { *vj f(*this): string { x } }\n", "mismatched input"),
+            new Case(
+                "`val model A(x: string) { *vj f(this: A): string { x } }\n", "'this' is implicit"),
+            // Models implementing models.
+            new Case(
+                "`val model A(x: string) permit public impl:package { vj f(): string; }\n"
+                    + "`val model B(x: string) impl A { vj f(): string { x } }\n",
+                null),
+            new Case(
+                "`val model A(x: string) { vj f(): string; }\n"
+                    + "`val model B(x: string) impl A\n",
+                "must provide operation 'f'"),
+            new Case(
+                "`val model A(x: string)\n`val model B(y: string) impl A\n",
+                "repeats its field 'x: string'"),
+            new Case(
+                "`val model A(x: string)\n`obj model B(x: string) impl A\n", "so it has its kind"),
+            new Case(
+                "`val model A(x: string) permit public impl:(C)\n`val model B(x: string) impl A\n",
+                "its permission allows only [C]"),
+            new Case(
+                "`val model A(x: string) { vj f(): string; }\nvj v(a: A): string { a.f() }\n",
+                "has no body: calling it needs dispatch"))) {
       var diagnostics = diagnoseSource("package test;\n" + testCase.source());
       if (testCase.expectedError() == null) {
         assertThat(diagnostics.all().toString()).as(testCase.source()).isEqualTo("[]");
@@ -1369,8 +1432,8 @@ class RustCompilerGoldenTest {
   void validatesEffects() {
     record Case(String source, String expectedError) {}
     String store =
-        "vj* insert(row: string): string { row }\n"
-            + "`idempotent vj* upsert(row: string): string { row }\n"
+        "*vj insert(row: string): string { row }\n"
+            + "`idempotent *vj upsert(row: string): string { row }\n"
             + "vj fill(items: *List<string>): string { \"ok\" }\n"
             + "`pure vj twice(x: string): string { x + x }\n";
     for (Case testCase :
@@ -1381,10 +1444,10 @@ class RustCompilerGoldenTest {
             new Case(
                 store
                     + "vj save(row: string): string permit public { r: string = insert(row = row); r }\n",
-                "declare it 'vj* save'"),
+                "declare it '*vj save'"),
             new Case(
                 store
-                    + "vj* save(row: string): string permit public { r: string = insert(row = row); r }\n",
+                    + "*vj save(row: string): string permit public { r: string = insert(row = row); r }\n",
                 null),
             new Case(
                 store
@@ -1394,15 +1457,15 @@ class RustCompilerGoldenTest {
                 store + "`idempotent vj save(row: string): string { row }\n",
                 "applies only to a vajram with an effect"),
             new Case(
-                store + "`idempotent vj* save(items: *List<string>): string { \"x\" }\n",
+                store + "`idempotent *vj save(items: *List<string>): string { \"x\" }\n",
                 "mutation is never idempotent"),
             new Case(
                 store
-                    + "`idempotent vj* save(row: string): string { r: string = insert(row = row); r }\n",
+                    + "`idempotent *vj save(row: string): string { r: string = insert(row = row); r }\n",
                 "whose effect is not"),
             new Case(
                 store
-                    + "`idempotent vj* save(row: string): string { r: string = upsert(row = row); r }\n",
+                    + "`idempotent *vj save(row: string): string { r: string = upsert(row = row); r }\n",
                 null),
             new Case(
                 store + "`pure vj p(row: string): string { r: string = twice(x = row); r }\n",
@@ -1438,7 +1501,7 @@ class RustCompilerGoldenTest {
             + "vj twice(x: int64): int64? { x + x }\n"
             + "vj add2(a: int64, b: int64): int64? { a + b }\n"
             + "vj slow(x: string): string~ { ~{ x } }\n"
-            + "vj* write(x: string): string { x }\n"
+            + "*vj write(x: string): string { x }\n"
             + "vj hidden(x: string): string permit (nobody) { x }\n";
     for (Case testCase :
         List.of(
@@ -1497,13 +1560,13 @@ class RustCompilerGoldenTest {
           // a vajram call written directly is an unnamed dependency, never an inline call: it may
           // be soon or have an effect, and the output waits for it
           {
-            "vj* save(x: int64): string~ { ~{ \"ok\" } }\n"
-                + "vj* v(a: int64): int64~ { save(x = a); a }\n",
+            "*vj save(x: int64): string~ { ~{ \"ok\" } }\n"
+                + "*vj v(a: int64): int64~ { save(x = a); a }\n",
             null
           },
           {
-            "vj* save(x: int64): string~ { ~{ \"ok\" } }\n"
-                + "vj* v(a: int64): int64~ { xs: int64... = [a]; ...save(x =... xs); a }\n",
+            "*vj save(x: int64): string~ { ~{ \"ok\" } }\n"
+                + "*vj v(a: int64): int64~ { xs: int64... = [a]; ...save(x =... xs); a }\n",
             null
           },
           {
@@ -1647,10 +1710,13 @@ class RustCompilerGoldenTest {
     var parsed =
         new com.flipkart.krystal.keka.rust.parse.AstBuilder(diagnostics)
             .buildSource(Path.of("sites.keka"), source);
+    var vajrams =
+        com.flipkart.krystal.keka.rust.resolve.OperationDesugarer.desugar(
+            parsed.vajrams(), parsed.models(), diagnostics);
     var table =
         com.flipkart.krystal.keka.rust.resolve.SymbolTable.build(
-            parsed.vajrams(), parsed.annotationDefs(), parsed.models(), diagnostics);
-    com.flipkart.krystal.keka.rust.resolve.Resolver.validate(parsed.vajrams(), table, diagnostics);
+            vajrams, parsed.annotationDefs(), parsed.models(), diagnostics);
+    com.flipkart.krystal.keka.rust.resolve.Resolver.validate(vajrams, table, diagnostics);
     return diagnostics;
   }
 

@@ -17,7 +17,7 @@ public record VajramDef(
     SourceLocation location,
     boolean declaresEffect) {
 
-  /** {@code declaresEffect}: written {@code vajram*}, so it has an effect outside its scope. */
+  /** {@code declaresEffect}: written {@code *vajram}, so it has an effect outside its scope. */
   public VajramDef(
       String name,
       List<VajramAnnotation> annotations,

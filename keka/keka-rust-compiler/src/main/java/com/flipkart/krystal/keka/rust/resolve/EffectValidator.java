@@ -22,9 +22,9 @@ import java.util.Set;
 
 /**
  * Checks effects (see "Effects" in the language spec). Every vajram is pure ({@code `pure}), reads
- * (the default), or has an effect ({@code vajram*}). An effect is inferred from a mutable input, a
+ * (the default), or has an effect ({@code *vajram}). An effect is inferred from a mutable input, a
  * consumed {@code `own} input, or a dependency with an effect outside the caller - and must be
- * written {@code vajram*} on a {@code public} vajram whose effect comes from a dependency.
+ * written {@code *vajram} on a {@code public} vajram whose effect comes from a dependency.
  */
 public final class EffectValidator {
 
@@ -65,7 +65,7 @@ public final class EffectValidator {
               + vajram.name()
               + "' has an effect through "
               + quoted(effectfulDependencies)
-              + ": declare it 'vj* "
+              + ": declare it '*vj "
               + vajram.name()
               + "' so that callers in other compilation units can see it");
     }
@@ -161,7 +161,7 @@ public final class EffectValidator {
   }
 
   /**
-   * Whether a vajram has an effect beyond what it is lent: a declared {@code vajram*}, consuming an
+   * Whether a vajram has an effect beyond what it is lent: a declared {@code *vajram}, consuming an
    * {@code `own} input, or a dependency that does. A callee whose only effect is mutating a value
    * it is lent changes the caller's data - an effect for the caller only if that data is itself
    * borrowed, which the caller's own mutable input already shows.
@@ -206,7 +206,7 @@ public final class EffectValidator {
     for (InputDecl input : vajram.inputs()) {
       ModelDef model = table.model(input.type().name());
       if (model != null
-          && model.isMustConsume()
+          && model.isObject()
           && VajramAnnotation.has(input.annotations(), ModelDef.OWN)) {
         return true;
       }

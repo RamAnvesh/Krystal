@@ -799,9 +799,9 @@ public final class ExprEmitter {
       // nested expression) is written as text.
       return "&format!(\"{}\", " + emit(operand) + ")";
     }
-    if (!left && operand instanceof Expr.MemberAccess && isStringValue(operand)) {
-      // A model's string field is an owned `String`: join a borrow of it.
-      return "&(" + emit(operand) + ")";
+    if (operand instanceof Expr.MemberAccess && isStringValue(operand)) {
+      // A model's string field is an owned `String`: join a borrow of it, or start from a copy.
+      return left ? "(" + emit(operand) + ").clone()" : "&(" + emit(operand) + ")";
     }
     if (!(operand instanceof Expr.VarUse varUse)) {
       return emit(operand);
@@ -851,6 +851,9 @@ public final class ExprEmitter {
     if (expr instanceof Expr.VarUse varUse) {
       return "string".equals(boundaryTypeNames.get(varUse.name()))
           || stringFacetNames.contains(varUse.name());
+    }
+    if (expr instanceof Expr.MemberAccess) {
+      return isStringValue(expr);
     }
     return expr instanceof Expr.BinaryOp binaryOp
         && "+".equals(binaryOp.operator())

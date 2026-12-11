@@ -18,7 +18,11 @@ public record ModelDef(
     List<FieldDecl> fields,
     @Nullable List<Variant> variants,
     SourceLocation location,
-    boolean error) {
+    boolean error,
+    @Nullable String implOf,
+    @Nullable Callers usage,
+    @Nullable ImplPermission implPermission,
+    List<Operation> operations) {
 
   public ModelDef(
       String name,
@@ -35,6 +39,64 @@ public record ModelDef(
       @Nullable List<Variant> variants,
       SourceLocation location) {
     this(name, annotations, fields, variants, location, false);
+  }
+
+  public ModelDef(
+      String name,
+      List<VajramAnnotation> annotations,
+      List<FieldDecl> fields,
+      @Nullable List<Variant> variants,
+      SourceLocation location,
+      boolean error) {
+    this(name, annotations, fields, variants, location, error, null, null, null, List.of());
+  }
+
+  /**
+   * {@code impl:} in a model's {@code permit} clause: who may implement it. {@code level} is one of
+   * {@link Callers.Level}'s levels or {@code public}; otherwise {@code names} lists the models
+   * allowed.
+   */
+  public record ImplPermission(@Nullable String level, List<String> names) {}
+
+  /**
+   * A vajram declared in a model's body. {@code vajram} is written as declared: its name is the
+   * operation's, and its inputs do not include {@code this} (see {@code OperationDesugarer}, which
+   * turns it into an ordinary vajram named {@code Model.name}). A {@link Kind#DEFAULT_END} is named
+   * {@link #DEFAULT_END_NAME}. {@code hasBody} is false for an operation written with {@code ;}:
+   * every implementation of the model provides it.
+   */
+  public record Operation(Kind kind, boolean mutableThis, boolean hasBody, VajramDef vajram) {
+
+    public String name() {
+      return vajram.name();
+    }
+
+    public enum Kind {
+      /** {@code vj}: borrows its value, mutably when declared {@code *vj *op}. */
+      OPERATION,
+      /** {@code end}: a named ending vajram. It takes its value over and ends it. */
+      ENDING,
+      /** {@code end { ... }}: the default end, called only by the runtime. */
+      DEFAULT_END
+    }
+  }
+
+  /** The name the default end is registered under: {@code end} is a keyword, so no clash. */
+  public static final String DEFAULT_END_NAME = "end";
+
+  /** The operation named {@code name}, if this model declares one. */
+  public @Nullable Operation operation(String name) {
+    for (Operation operation : operations) {
+      if (operation.name().equals(name)) {
+        return operation;
+      }
+    }
+    return null;
+  }
+
+  /** The vajram name an operation is registered under: {@code Model.operation}. */
+  public static String operationVajramName(String model, String operation) {
+    return model + "." + operation;
   }
 
   /** Whether this model is an error model: declared with {@code err}. Always a value model. */
@@ -94,12 +156,17 @@ public record ModelDef(
   /** Declares an object model: it has identity, and represents a resource. */
   public static final String OBJ = "obj";
 
-  /** Declares an object model whose values must be consumed exactly once (linear). */
-  public static final String MUST_CONSUME = "MustConsume";
+  /**
+   * {@code `explicitEnd(Must)}: every value of the object model must be ended by one of its named
+   * ending vajrams. A model without it is {@code May}.
+   */
+  public static final String EXPLICIT_END = "explicitEnd";
+
+  public static final String MUST = "Must";
 
   /**
-   * On an input or local of a must-consume type: the declaration takes ownership of the value
-   * instead of borrowing it.
+   * On an input or local of an object type: the declaration takes ownership of the value instead of
+   * borrowing it.
    */
   public static final String OWN = "own";
 
@@ -107,7 +174,12 @@ public record ModelDef(
     return VajramAnnotation.has(annotations, OBJ);
   }
 
-  public boolean isMustConsume() {
-    return VajramAnnotation.has(annotations, MUST_CONSUME);
+  /** Whether the model is {@code `explicitEnd(Must)}. */
+  public boolean isExplicitEndMust() {
+    VajramAnnotation annotation = VajramAnnotation.find(annotations, EXPLICIT_END);
+    return annotation != null
+        && annotation.arguments().size() == 1
+        && annotation.arguments().get(0).value() instanceof Expr.VarUse use
+        && MUST.equals(use.name());
   }
 }

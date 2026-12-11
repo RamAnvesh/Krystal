@@ -124,8 +124,8 @@ class KekaSamplesTest {
   }
 
   @Test
-  void mustConsumeValueIsBorrowedThenConsumed() throws Exception {
-    assertThat(runVajram("transfer", "--account", "acc-1")).isEqualTo("acc-1");
+  void explicitlyEndedValueIsBorrowedThenCommitted() throws Exception {
+    assertThat(runVajram("transfer", "--account", "acc-1")).isEqualTo("tx-1 on acc-1");
   }
 
   @Test

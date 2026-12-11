@@ -133,37 +133,18 @@ pub mod debit {
 
     pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<DebitInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a String> {
         let __n = _inputs.len();
-        let mut __out: Vec<&'a String> = Vec::with_capacity(__n);
-        for __i in 0..__n {
-            let _inputs = &_inputs[__i];
-            __out.push({ _arena.alloc((_inputs.tx.account).clone()) });
-        }
-        __out
-    }
-}
-
-pub mod commit {
-    use super::*;
-
-    #[derive(Debug, Clone)]
-    pub struct CommitInputs<'i> {
-        pub tx: &'i Transaction,
-        pub debited: &'i String,
-    }
-
-    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<CommitInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a Receipt> {
-        let __n = _inputs.len();
-        let mut __out: Vec<&'a Receipt> = Vec::with_capacity(__n);
-        for __i in 0..__n {
-            let _inputs = &_inputs[__i];
-            __out.push({
-                _arena.alloc(Receipt {
-                    transactionId: (_inputs.tx.id).clone(),
-                    account: (*_inputs.debited).clone(),
-                })
-            });
-        }
-        __out
+        return crate::keka_samples::ledger::ledger::transaction__describe::call(
+            {
+                let mut __v = Vec::with_capacity(__n);
+                for __i in 0..__n {
+                    let _inputs = &_inputs[__i];
+                    __v.push(crate::keka_samples::ledger::ledger::transaction__describe::Transaction__describeInputs { this: _inputs.tx });
+                }
+                __v
+            },
+            _arena,
+            _context,
+        );
     }
 }
 
@@ -225,14 +206,14 @@ pub mod transfer {
         let _receipt_fut = async move {
             let tx = _receipt_needs_tx.await;
             let debited = _receipt_needs_debited.await;
-            Rc::new(crate::keka_samples::ledger::ledger::commit::call(
+            Rc::new(crate::keka_samples::ledger::ledger::transaction__commit::call(
                 {
                     let mut __v = Vec::with_capacity(__n);
                     for __i in 0..__n {
                         let _inputs = &_inputs[__i];
                         let tx = Clone::clone(&tx[__i]);
                         let debited = Clone::clone(&debited[__i]);
-                        __v.push(crate::keka_samples::ledger::ledger::commit::CommitInputs { tx: tx, debited: debited });
+                        __v.push(crate::keka_samples::ledger::ledger::transaction__commit::Transaction__commitInputs { this: tx, debited: debited });
                     }
                     __v
                 },
@@ -250,6 +231,89 @@ pub mod transfer {
                 let receipt = Clone::clone(&receipt[__i]);
                 Ok(_arena.alloc((receipt.account).clone()))
             });
+        }
+        __out
+    }
+}
+
+pub mod transaction__describe {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct Transaction__describeInputs<'i> {
+        pub this: &'i Transaction,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<Transaction__describeInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a String> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a String> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({ _arena.alloc((((_inputs.this.id).clone() + " on ") + &(_inputs.this.account))) });
+        }
+        __out
+    }
+}
+
+pub mod transaction__commit {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct Transaction__commitInputs<'i> {
+        pub this: &'i Transaction,
+        pub debited: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<Transaction__commitInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a Receipt> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a Receipt> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({
+                _arena.alloc(Receipt {
+                    transactionId: (_inputs.this.id).clone(),
+                    account: (*_inputs.debited).clone(),
+                })
+            });
+        }
+        __out
+    }
+}
+
+pub mod transaction__rollback {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct Transaction__rollbackInputs<'i> {
+        pub this: &'i Transaction,
+        pub reason: &'i String,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<Transaction__rollbackInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a ()> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a ()> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({ _arena.alloc(()) });
+        }
+        __out
+    }
+}
+
+pub mod transaction__end {
+    use super::*;
+
+    #[derive(Debug, Clone)]
+    pub struct Transaction__endInputs<'i> {
+        pub this: &'i Transaction,
+    }
+
+    pub fn call<'a, 'i, I: crate::keka_rt::Injector + 'static>(_inputs: Vec<Transaction__endInputs<'i>>, _arena: &'a Arena, _context: &crate::keka_rt::AppContext<I>) -> Vec<&'a ()> {
+        let __n = _inputs.len();
+        let mut __out: Vec<&'a ()> = Vec::with_capacity(__n);
+        for __i in 0..__n {
+            let _inputs = &_inputs[__i];
+            __out.push({ _arena.alloc(()) });
         }
         __out
     }

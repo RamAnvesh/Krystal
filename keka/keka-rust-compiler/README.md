@@ -32,13 +32,16 @@ Each Vajram call is given a caller-supplied bump arena (`&'a keka_rt::Arena`, ba
 
 Because nothing survives a Vajram's own execution except what's written into the arena the caller passed in, memory allocated within a Vajram (other than its output) is reclaimed once that arena — or the throwaway scratch arena backing a `` `local `` value — goes out of scope. Dependency-injection singletons (`AppContext`, `Injector`, `Provider`) are the one deliberate exception: they are still `Rc`-based internally and threaded by plain reference (`&AppContext<I>`), since they are process-lifetime, not call-lifetime, state.
 
-## Kinds, Borrows And Must-Consume Values
+## Kinds, Borrows, Operations And Explicit Ends
 
-The compiler checks the type-system and memory-model rules of the language spec (`KindValidator`, `OwnershipValidator`):
+The compiler checks the type-system and memory-model rules of the language spec (`KindValidator`, `OperationValidator`, `OwnershipValidator`):
 
-- Every model declares `` `val `` (a value model) or `` `obj `` (an object model, which has identity); an object model may also be `` `MustConsume ``. A value model cannot hold an object. An `` `outsideProcess `` vajram cannot take or return an object.
-- `*T` declares a mutable value; on an input it is a mutable borrow. A caller lends one with `x = *name`, only to an input declared `*T`, and only of a value declared `*T`. Nothing else may use that value concurrently with the call, in the facet graph.
-- `` `own `` (only on must-consume types) makes an input or local take a value over. Every must-consume value a vajram owns must be consumed exactly once - passed to an `` `own `` input, put into a model, or returned - after every other use of it. A vajram that takes a value with `` `own `` is the operation that consumes it.
+- Every model declares `` `val `` (a value model) or `` `obj `` (an object model, which has identity); an object model may also be `` `explicitEnd(Must) ``. A value model cannot hold an object. An `` `outsideProcess `` vajram cannot take or return an object.
+- A model's body declares its operations (`vj`), its ending vajrams (`end`, `*end`, only on an object model) and at most one default end (`end { ... }`). `OperationDesugarer` turns each operation `op` of model `M` into an ordinary vajram `M.op` (`m__op` in Rust) whose first input is `this` - an immutable borrow, a mutable borrow for an operation declared `vj *op`, or `` `own `` for an ending vajram - and rewrites `x.op(a = 1)` on a value of a model to `M.op(this = x; a = 1)`. So operations go through every other check and through code generation as plain vajrams. A facet that is a single operation call is a dependency; output logic that is one delegates. On a value of a model, `.f(...)` is always an operation.
+- `*T` declares a mutable value; on an input it is a mutable borrow. A caller lends one with `x = *name`, or `x.*op(...)` for an operation declared `vj *op`, only to an input declared `*T`, and only of a value declared `*T`. Nothing else may use that value concurrently with the call, in the facet graph.
+- `` `own `` (only on object types) makes an input or local take a value over. Every `` `explicitEnd(Must) `` value a vajram owns must be ended (by an ending vajram) or moved (to an `` `own `` input, into a model, or returned) exactly once, after every other use of it, and the same way on every branch of an `if`. A value ended explicitly must be owned by the vajram that ends it.
+- `impl Parent` is checked (same kind and `` `explicitEnd ``, repeated fields, operations without a body provided, the parent's `impl:` permission), but an implementation is not yet a subtype in expressions, and calling an operation without a body (which needs dispatch) is a compile error.
+- The default end is checked and emitted, but the runtime does not call it yet.
 
 Objects are emitted without `Clone` and compared with `std::ptr::eq`. The Rust backend does not yet lower mutable borrows to `&mut` or ownership moves to by-value passing: every facet is still an arena borrow `&'a T`, so these rules are enforced by the Keka compiler, not by `rustc`.
 
@@ -71,7 +74,7 @@ A `` `union `` model compiles to a Rust `enum` (`UnionValidator`, `ConditionalVa
 ## Caller Permissions And Effects
 
 - `permit private | package | module | public`, or a list of vajram names in parentheses (`permit (checkout, refund)`). Without a clause a vajram is `module`: callable from the whole compilation unit. `private` means its own file, `package` its own package. Checked for every dependency and delegate call. `impl:` (who may implement) is rejected on a vajram.
-- `vj*` declares an effect. An effect is inferred from a mutable input, a consumed `` `own `` input, or a dependency with an effect outside the caller (a callee that only mutates what the caller lends it does not count). A `public` vajram whose effect comes from a dependency must write `vj*` (`EffectValidator`).
+- `*vj` declares an external effect; `vj *op` (mutating an operation's value) is independent of it. An effect is inferred from a mutable input, a consumed `` `own `` input, or a dependency with an effect outside the caller (a callee that only mutates what the caller lends it does not count). A `public` vajram whose effect comes from a dependency must write `*vj` (`EffectValidator`).
 - `` `idempotent `` is allowed only on a vajram with an effect, never with a mutable input, and not when it depends on a non-idempotent effect. `` `pure `` vajrams have no effect, call only pure vajrams (of the system vajrams, `concatStrings`), and inject only value models.
 - The Rust backend has no dedup, caching or retries yet, so effect levels are checked but do not change the generated code.
 

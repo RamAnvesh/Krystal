@@ -12,10 +12,12 @@ import com.flipkart.krystal.keka.KekaParser.Annotation_valueContext;
 import com.flipkart.krystal.keka.KekaParser.Annotation_value_atomContext;
 import com.flipkart.krystal.keka.KekaParser.Block_valueContext;
 import com.flipkart.krystal.keka.KekaParser.Computed_facetContext;
+import com.flipkart.krystal.keka.KekaParser.Default_end_defContext;
 import com.flipkart.krystal.keka.KekaParser.Dep_input_resolverContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_callContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Dependency_invocationContext;
+import com.flipkart.krystal.keka.KekaParser.Ending_defContext;
 import com.flipkart.krystal.keka.KekaParser.Err_domainContext;
 import com.flipkart.krystal.keka.KekaParser.Err_domain_entryContext;
 import com.flipkart.krystal.keka.KekaParser.ExprContext;
@@ -27,10 +29,13 @@ import com.flipkart.krystal.keka.KekaParser.GrouperContext;
 import com.flipkart.krystal.keka.KekaParser.Handle_armContext;
 import com.flipkart.krystal.keka.KekaParser.If_conditionContext;
 import com.flipkart.krystal.keka.KekaParser.If_exprContext;
+import com.flipkart.krystal.keka.KekaParser.Impl_permissionContext;
 import com.flipkart.krystal.keka.KekaParser.Imports_declContext;
+import com.flipkart.krystal.keka.KekaParser.Injection_declContext;
 import com.flipkart.krystal.keka.KekaParser.Injection_declarationContext;
 import com.flipkart.krystal.keka.KekaParser.Injections_listContext;
 import com.flipkart.krystal.keka.KekaParser.Input_declarationContext;
+import com.flipkart.krystal.keka.KekaParser.Inputs_declContext;
 import com.flipkart.krystal.keka.KekaParser.Inputs_listContext;
 import com.flipkart.krystal.keka.KekaParser.Keka_fileContext;
 import com.flipkart.krystal.keka.KekaParser.Local_declarationContext;
@@ -38,11 +43,14 @@ import com.flipkart.krystal.keka.KekaParser.Logic_blockContext;
 import com.flipkart.krystal.keka.KekaParser.Model_defContext;
 import com.flipkart.krystal.keka.KekaParser.Model_fieldContext;
 import com.flipkart.krystal.keka.KekaParser.Model_field_listContext;
+import com.flipkart.krystal.keka.KekaParser.Model_memberContext;
 import com.flipkart.krystal.keka.KekaParser.Non_param_typeContext;
 import com.flipkart.krystal.keka.KekaParser.NowTypeContext;
+import com.flipkart.krystal.keka.KekaParser.Operation_defContext;
 import com.flipkart.krystal.keka.KekaParser.Output_logicContext;
 import com.flipkart.krystal.keka.KekaParser.Param_listContext;
 import com.flipkart.krystal.keka.KekaParser.Permission_levelContext;
+import com.flipkart.krystal.keka.KekaParser.PermissionsContext;
 import com.flipkart.krystal.keka.KekaParser.ProgramContext;
 import com.flipkart.krystal.keka.KekaParser.QualifiedNameContext;
 import com.flipkart.krystal.keka.KekaParser.StatementContext;
@@ -50,6 +58,7 @@ import com.flipkart.krystal.keka.KekaParser.Top_level_file_elementContext;
 import com.flipkart.krystal.keka.KekaParser.TypeContext;
 import com.flipkart.krystal.keka.KekaParser.Union_variantContext;
 import com.flipkart.krystal.keka.KekaParser.Unnamed_facetContext;
+import com.flipkart.krystal.keka.KekaParser.Vajram_bodyContext;
 import com.flipkart.krystal.keka.KekaParser.Vajram_defContext;
 import com.flipkart.krystal.keka.rust.ast.Accessor;
 import com.flipkart.krystal.keka.rust.ast.AnnotationDef;
@@ -176,11 +185,23 @@ public final class AstBuilder {
 
   private ModelDef toModelDef(Model_defContext ctx) {
     List<ModelDef.Variant> variants = null;
-    if (ctx.LCURLY() != null) {
+    if (ctx.LPAREN() == null) {
       variants =
           ctx.union_variant_list() == null
               ? List.of()
               : ctx.union_variant_list().union_variant().stream().map(this::toVariant).toList();
+    }
+    Callers usage = null;
+    ModelDef.ImplPermission implPermission = null;
+    if (ctx.permissions() != null) {
+      usage = toCallers(ctx.permissions());
+      if (ctx.permissions().impl_permission() != null) {
+        implPermission = toImplPermission(ctx.permissions().impl_permission());
+      }
+    }
+    List<ModelDef.Operation> operations = new ArrayList<>();
+    for (Model_memberContext member : ctx.model_member()) {
+      operations.add(toOperation(member));
     }
     return new ModelDef(
         ctx.ID().getText(),
@@ -188,8 +209,112 @@ public final class AstBuilder {
         toModelFields(ctx.model_field_list()),
         variants,
         loc(ctx),
-        ctx.ERR() != null);
+        ctx.ERR() != null,
+        ctx.model_impl() == null ? null : ctx.model_impl().ID().getText(),
+        usage,
+        implPermission,
+        List.copyOf(operations));
   }
+
+  private ModelDef.ImplPermission toImplPermission(Impl_permissionContext ctx) {
+    if (ctx.permission_level() != null) {
+      return new ModelDef.ImplPermission(ctx.permission_level().getText(), List.of());
+    }
+    return new ModelDef.ImplPermission(null, ctx.ID().stream().map(TerminalNode::getText).toList());
+  }
+
+  /** A vajram in a model's body: an operation, a named ending vajram, or the default end. */
+  private ModelDef.Operation toOperation(Model_memberContext member) {
+    if (member.operation_def() != null) {
+      Operation_defContext ctx = member.operation_def();
+      List<InputDecl> inputs =
+          ctx.inputs_decl().inputs_list() == null
+              ? List.of()
+              : toInputsList(ctx.inputs_decl().inputs_list());
+      boolean mutableThis = mutatesThis(ctx);
+      VajramDef vajram =
+          toVajramDef(
+              ctx.annotation(),
+              declaresEffect(ctx),
+              ctx.ID().getText(),
+              ctx.inputs_decl(),
+              inputs,
+              toType(ctx.output_decl().type()),
+              ctx.output_decl().annotation(),
+              ctx.injection_decl(),
+              ctx.permissions(),
+              ctx.vajram_body(),
+              loc(ctx));
+      return new ModelDef.Operation(
+          ModelDef.Operation.Kind.OPERATION, mutableThis, ctx.vajram_body() != null, vajram);
+    }
+    if (member.ending_def() != null) {
+      Ending_defContext ctx = member.ending_def();
+      List<InputDecl> inputs =
+          ctx.inputs_decl().inputs_list() == null
+              ? List.of()
+              : toInputsList(ctx.inputs_decl().inputs_list());
+      VajramDef vajram =
+          toVajramDef(
+              ctx.annotation(),
+              ctx.MUTATION() != null,
+              ctx.ID().getText(),
+              ctx.inputs_decl(),
+              inputs,
+              toType(ctx.output_decl().type()),
+              ctx.output_decl().annotation(),
+              ctx.injection_decl(),
+              ctx.permissions(),
+              ctx.vajram_body(),
+              loc(ctx));
+      return new ModelDef.Operation(ModelDef.Operation.Kind.ENDING, false, true, vajram);
+    }
+    Default_end_defContext ctx = member.default_end_def();
+    var suffix = ctx.completion_suffix();
+    TypeRef output =
+        new TypeRef(
+            "void",
+            List.of(),
+            false,
+            suffix != null && suffix.ERRABLE() != null,
+            suffix != null && suffix.SOON() != null,
+            suffix != null && suffix.LATER() != null,
+            false,
+            toErrDomain(ctx.err_domain()));
+    VajramDef vajram =
+        toVajramDef(
+            ctx.annotation(),
+            ctx.MUTATION() != null,
+            ModelDef.DEFAULT_END_NAME,
+            null,
+            List.of(),
+            output,
+            List.of(),
+            ctx.injection_decl(),
+            null,
+            ctx.vajram_body(),
+            loc(ctx));
+    return new ModelDef.Operation(ModelDef.Operation.Kind.DEFAULT_END, true, true, vajram);
+  }
+
+  /**
+   * The {@code *} of an operation: before {@code vj} it declares an external effect ({@code *vj}),
+   * before the name it mutates the value ({@code vj *deposit}). Returns whether it mutates the
+   * value.
+   */
+  private static boolean mutatesThis(Operation_defContext ctx) {
+    int vj = ctx.VJ().getSymbol().getTokenIndex();
+    return ctx.MUTATION().stream().anyMatch(star -> star.getSymbol().getTokenIndex() > vj);
+  }
+
+  /** Whether an operation declares an external effect: {@code *vj}. */
+  private static boolean declaresEffect(Operation_defContext ctx) {
+    int vj = ctx.VJ().getSymbol().getTokenIndex();
+    return ctx.MUTATION().stream().anyMatch(star -> star.getSymbol().getTokenIndex() < vj);
+  }
+
+  /** The name of the value an operation is called on. */
+  private static final String THIS = "this";
 
   private List<ModelDef.FieldDecl> toModelFields(@Nullable Model_field_listContext ctx) {
     return ctx == null ? List.of() : ctx.model_field().stream().map(this::toModelField).toList();
@@ -311,14 +436,44 @@ public final class AstBuilder {
         ctx.inputs_decl().inputs_list() == null
             ? List.of()
             : toInputsList(ctx.inputs_decl().inputs_list());
+    return toVajramDef(
+        ctx.annotation(),
+        ctx.MUTATION() != null,
+        ctx.ID().getText(),
+        ctx.inputs_decl(),
+        inputs,
+        toType(ctx.output_decl().type()),
+        ctx.output_decl().annotation(),
+        ctx.injection_decl(),
+        ctx.permissions(),
+        ctx.vajram_body(),
+        loc(ctx));
+  }
+
+  /**
+   * A vajram, or an operation in a model's body. {@code body} is null for an operation without one:
+   * its output block is empty.
+   */
+  private VajramDef toVajramDef(
+      List<AnnotationContext> annotationContexts,
+      boolean declaresEffect,
+      String name,
+      @Nullable Inputs_declContext inputsDecl,
+      List<InputDecl> inputs,
+      TypeRef outputType,
+      List<AnnotationContext> outputAnnotations,
+      @Nullable Injection_declContext injectionDecl,
+      @Nullable PermissionsContext permissions,
+      @Nullable Vajram_bodyContext body,
+      SourceLocation location) {
     List<VajramAnnotation> annotations = new ArrayList<>();
-    for (AnnotationContext annotation : ctx.annotation()) {
+    for (AnnotationContext annotation : annotationContexts) {
       if (annotation.ID().getText().equals("bindInputsBy")) {
         continue; // binding comes from the separators: derived below, never written
       }
       annotations.add(toVajramAnnotation(annotation));
     }
-    if (positional(ctx.inputs_decl().inputs_list())) {
+    if (inputsDecl != null && positional(inputsDecl.inputs_list())) {
       annotations.add(
           new VajramAnnotation(
               "bindInputsBy",
@@ -326,26 +481,37 @@ public final class AstBuilder {
                   new VajramAnnotation.Argument(
                       VajramAnnotation.VALUE, new Expr.VarUse("POS", false)))));
     }
-    TypeRef outputType = toType(ctx.output_decl().type());
-    Callers callers = toCallers(ctx);
+    Callers callers = null;
+    if (permissions != null) {
+      if (permissions.impl_permission() != null) {
+        diagnostics.error(
+            loc(permissions.impl_permission()),
+            "'impl:' says who may implement a trait or a model; a vajram cannot be implemented");
+      }
+      callers = toCallers(permissions);
+    }
     List<InjectionDecl> injections =
-        ctx.injection_decl() == null || ctx.injection_decl().injections_list() == null
+        injectionDecl == null || injectionDecl.injections_list() == null
             ? List.of()
-            : toInjectionsList(ctx.injection_decl().injections_list());
+            : toInjectionsList(injectionDecl.injections_list());
     List<ComputedFacet> computedFacets =
-        ctx.computed_facet().stream().map(this::toComputedFacet).toList();
+        body == null
+            ? List.of()
+            : body.computed_facet().stream().map(this::toComputedFacet).toList();
     return new VajramDef(
-        ctx.ID().getText(),
+        name,
         List.copyOf(annotations),
         inputs,
         outputType,
-        ctx.output_decl().annotation().stream().map(this::toVajramAnnotation).toList(),
+        outputAnnotations.stream().map(this::toVajramAnnotation).toList(),
         callers,
         injections,
         computedFacets,
-        toOutputBlock(ctx),
-        loc(ctx),
-        ctx.MUTATION() != null);
+        body == null
+            ? new OutputBlock.Logic(List.of(), false, false, new LogicBlock(List.of(), null))
+            : toOutputBlock(body),
+        location,
+        declaresEffect);
   }
 
   private VajramAnnotation toVajramAnnotation(AnnotationContext ctx) {
@@ -414,16 +580,8 @@ public final class AstBuilder {
         loc(ctx));
   }
 
-  private @Nullable Callers toCallers(Vajram_defContext ctx) {
-    if (ctx.permissions() == null) {
-      return null;
-    }
-    if (ctx.permissions().impl_permission() != null) {
-      diagnostics.error(
-          loc(ctx.permissions().impl_permission()),
-          "'impl:' says who may implement a trait or a model; a vajram cannot be implemented");
-    }
-    var callers = ctx.permissions().callers();
+  private Callers toCallers(PermissionsContext permissions) {
+    var callers = permissions.callers();
     List<VajramAnnotation> annotations =
         callers.annotation().stream().map(this::toVajramAnnotation).toList();
     Permission_levelContext level = callers.permission_level();
@@ -474,13 +632,21 @@ public final class AstBuilder {
   private List<InputDecl> toInputsList(Inputs_listContext ctx) {
     List<InputDecl> result = new ArrayList<>();
     for (Input_declarationContext decl : ctx.input_declaration()) {
-      result.add(
-          new InputDecl(
-              decl.annotation().stream().map(this::toVajramAnnotation).toList(),
-              toNowType(decl.input_type().nowType()),
-              decl.ID().getText()));
+      result.add(toInput(decl));
     }
     return result;
+  }
+
+  private InputDecl toInput(Input_declarationContext decl) {
+    if (THIS.equals(decl.ID().getText())) {
+      diagnostics.error(
+          loc(decl),
+          "'this' is implicit in a model's operation, and cannot name an input elsewhere");
+    }
+    return new InputDecl(
+        decl.annotation().stream().map(this::toVajramAnnotation).toList(),
+        toNowType(decl.input_type().nowType()),
+        decl.ID().getText());
   }
 
   private List<InjectionDecl> toInjectionsList(Injections_listContext ctx) {
@@ -655,8 +821,8 @@ public final class AstBuilder {
    * {@code ~~{...}}), or a single expression written directly. A single vajram call delegates the
    * output to that vajram.
    */
-  private OutputBlock toOutputBlock(Vajram_defContext vajram) {
-    Output_logicContext ctx = vajram.output_logic();
+  private OutputBlock toOutputBlock(Vajram_bodyContext body) {
+    Output_logicContext ctx = body.output_logic();
     if (ctx.dependency_call() != null) {
       return new OutputBlock.Delegate(toDependencyInvocation(ctx.dependency_call()));
     }
@@ -759,6 +925,9 @@ public final class AstBuilder {
     boolean soon = ctx.SOON() != null;
     boolean errable = ctx.ERRABLE() != null;
     boolean dot = ctx.DOT() != null;
+    if (ctx.MUTATION() != null) {
+      return Accessor.DOT_MUTABLE;
+    }
     if (soon && errable && dot) {
       return Accessor.SOON_ERRABLE_DOT;
     }
@@ -859,7 +1028,12 @@ public final class AstBuilder {
             target, toAccessor(ctx.accessor()), toFuncChain(ctx.func_chain()));
       }
       if (ctx.accessor() != null && !ctx.ID().isEmpty()) {
-        return new Expr.MemberAccess(target, toAccessor(ctx.accessor()), ctx.ID(0).getText());
+        Accessor accessor = toAccessor(ctx.accessor());
+        if (accessor == Accessor.DOT_MUTABLE) {
+          diagnostics.error(
+              loc(ctx), "'.*' calls an operation that mutates its value: write '.*name(...)'");
+        }
+        return new Expr.MemberAccess(target, accessor, ctx.ID(0).getText());
       }
       if (!ctx.ID().isEmpty()) {
         return new Expr.MethodRef(target, ctx.ID(0).getText());

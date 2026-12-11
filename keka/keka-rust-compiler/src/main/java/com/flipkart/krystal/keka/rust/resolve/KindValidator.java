@@ -2,6 +2,7 @@ package com.flipkart.krystal.keka.rust.resolve;
 
 import com.flipkart.krystal.keka.rust.ast.ComputedFacet;
 import com.flipkart.krystal.keka.rust.ast.Dependency;
+import com.flipkart.krystal.keka.rust.ast.Expr;
 import com.flipkart.krystal.keka.rust.ast.Field;
 import com.flipkart.krystal.keka.rust.ast.InjectionDecl;
 import com.flipkart.krystal.keka.rust.ast.InputDecl;
@@ -17,8 +18,8 @@ import java.util.List;
 
 /**
  * Checks the kinds of models (see "Type system" in the language spec): every model declares {@code
- * `val} or {@code `obj}, {@code `MustConsume} refines {@code `obj}, and what each kind may contain.
- * Also checks where the mutability marker {@code *} may be written.
+ * `val} or {@code `obj}, {@code `explicitEnd(Must)} refines {@code `obj}, and what each kind may
+ * contain. Also checks where the mutability marker {@code *} may be written.
  */
 final class KindValidator {
 
@@ -37,12 +38,12 @@ final class KindValidator {
     boolean value = VajramAnnotation.has(model.annotations(), ModelDef.VAL);
     boolean object = model.isObject();
     if (model.isError()) {
-      if (value || object || model.isMustConsume()) {
+      if (value || object || VajramAnnotation.has(model.annotations(), ModelDef.EXPLICIT_END)) {
         diagnostics.error(
             model.location(),
             "Error model '"
                 + model.name()
-                + "' is always a value model: leave out `val, `obj and `MustConsume");
+                + "' is always a value model: leave out `val, `obj and `explicitEnd");
       }
       if (model.isUnion()) {
         validateErrorUnion(model, table, diagnostics);
@@ -58,12 +59,13 @@ final class KindValidator {
                   + model.name()
                   + "' must declare its kind: `val (a value model) or `obj (an object model)");
     }
-    if (model.isMustConsume() && !object) {
+    checkExplicitEnd(model, diagnostics);
+    if (model.isExplicitEndMust() && !object) {
       diagnostics.error(
           model.location(),
           "Model '"
               + model.name()
-              + "' is `MustConsume, which only an object model can be - declare it `obj");
+              + "' is `explicitEnd(Must), which only an object model can be - declare it `obj");
     }
     if (model.isUnion()) {
       validateUnionKind(model, object, table, diagnostics);
@@ -89,23 +91,23 @@ final class KindValidator {
                 + ": values can be copied and sent across processes, objects cannot");
       }
       ModelDef fieldModel = table.model(field.type().name());
-      if (fieldModel != null && fieldModel.isMustConsume() && !model.isMustConsume()) {
+      if (fieldModel != null && fieldModel.isExplicitEndMust() && !model.isExplicitEndMust()) {
         diagnostics.error(
             field.location(),
             "Model '"
                 + model.name()
-                + "' holds must-consume '"
+                + "' holds '"
                 + fieldModel.name()
-                + "' in "
+                + "', which must be ended explicitly, in "
                 + where
-                + ", so it must be `MustConsume too");
+                + ", so it must be `explicitEnd(Must) too");
       }
     }
   }
 
   /**
-   * A value union holds only value models; an object union may mix both. A union with a
-   * must-consume variant is must-consume.
+   * A value union holds only value models; an object union may mix both. A union with a variant
+   * that must be ended explicitly is {@code `explicitEnd(Must)} too.
    */
   private static void validateUnionKind(
       ModelDef union, boolean object, SymbolTable table, Diagnostics diagnostics) {
@@ -123,14 +125,14 @@ final class KindValidator {
                 + name
                 + "' as a variant: declare the union `obj");
       }
-      if (variant.isMustConsume() && !union.isMustConsume()) {
+      if (variant.isExplicitEndMust() && !union.isExplicitEndMust()) {
         diagnostics.error(
             union.location(),
             "Union '"
                 + union.name()
-                + "' has must-consume variant '"
+                + "' has variant '"
                 + name
-                + "', so it must be `MustConsume too");
+                + "', which must be ended explicitly, so it must be `explicitEnd(Must) too");
       }
     }
   }
@@ -191,7 +193,8 @@ final class KindValidator {
 
   /**
    * Mutability is chosen for a whole value ({@code *List<Order>}), never for a type argument; and a
-   * collection of must-consume values would need draining, which the language cannot express yet.
+   * collection of values that must be ended explicitly would need draining, which the language
+   * cannot express yet.
    */
   private static void checkTypeArguments(
       TypeRef type,
@@ -210,19 +213,59 @@ final class KindValidator {
                 + "<...>')");
       }
       ModelDef model = table.model(argument.name());
-      if (model != null && model.isMustConsume() && !"Call".equals(type.name())) {
+      if (model != null && model.isExplicitEndMust() && !"Call".equals(type.name())) {
         diagnostics.error(
             location,
             "The type of "
                 + where
-                + " holds must-consume '"
+                + " holds '"
                 + model.name()
-                + "' in a '"
+                + "', which must be ended explicitly, in a '"
                 + type.name()
-                + "': containers of must-consume values are not supported yet");
+                + "': containers of such values are not supported yet");
       }
       checkTypeArguments(argument, where, location, table, diagnostics);
     }
+  }
+
+  /**
+   * {@code `explicitEnd} is written on a model only as {@code `explicitEnd(Must)}: a model without
+   * it is {@code May}, and {@code Unknown} is for type parameters. {@code `MustConsume} was its old
+   * name.
+   */
+  private static void checkExplicitEnd(ModelDef model, Diagnostics diagnostics) {
+    if (VajramAnnotation.has(model.annotations(), "MustConsume")) {
+      diagnostics.error(
+          model.location(),
+          "`MustConsume is now `explicitEnd(Must): write that on model '" + model.name() + "'");
+    }
+    VajramAnnotation annotation = VajramAnnotation.find(model.annotations(), ModelDef.EXPLICIT_END);
+    if (annotation == null || model.isExplicitEndMust()) {
+      return;
+    }
+    String written =
+        annotation.arguments().size() == 1
+                && annotation.arguments().get(0).value() instanceof Expr.VarUse use
+            ? use.name()
+            : "";
+    diagnostics.error(
+        model.location(),
+        switch (written) {
+          case "May" ->
+              "Model '"
+                  + model.name()
+                  + "' is `explicitEnd(May) by default: only `explicitEnd(Must) is written on a"
+                  + " model";
+          case "Unknown" ->
+              "`explicitEnd(Unknown) is written only on type parameters, not on model '"
+                  + model.name()
+                  + "'";
+          default ->
+              "Model '"
+                  + model.name()
+                  + "' must write `explicitEnd(Must): Must, May and Unknown are its only values,"
+                  + " and only Must is written on a model";
+        });
   }
 
   /** A vajram that other processes call: {@code permit `outsideProcess ...}. */

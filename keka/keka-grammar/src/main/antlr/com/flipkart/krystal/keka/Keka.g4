@@ -15,23 +15,49 @@ keka_file: package_decl imports_decl* top_level_file_element+ ;
 
 top_level_file_element: vajram_def | type_def | model_def;
 
-// `vj name(inputs): Output`. `vj*` declares a vajram with an effect: it changes state outside its
+// `vj name(inputs): Output`. `*vj` declares a vajram with an effect: it changes state outside its
 // own scope. The body is its facets, then its output logic in a block of its own: `{{ x * 2 }}`
 // when there are no facets.
-vajram_def : annotation* VJ MUTATION? ID inputs_decl output_decl injection_decl? permissions? '{' (computed_facet)* output_logic '}' ;
+vajram_def : annotation* MUTATION? VJ ID inputs_decl output_decl injection_decl? permissions? vajram_body ;
+
+vajram_body : '{' (computed_facet)* output_logic '}' ;
 
 type_def : annotation_def;
 
 // A model: all data is a model. Every model declares its kind with an annotation: `val (a value
-// model) or `obj (an object model, which has identity); an object model may also be `MustConsume.
+// model) or `obj (an object model, which has identity); an object model may also require its values
+// to be ended explicitly: `explicitEnd(Must).
 // Fields
 // are separated by `;` (a trailing `;` is allowed), may carry annotations and a constant default,
-// and may be errable (`T?`: a value, an error or nil).
+// and may be errable (`T?`: a value, an error or nil). Then, in order: `impl Parent` (the model it
+// implements), `permit <usage> impl:<level>`, and a body of operations in braces.
 // A tagged union (`union) lists its variants in braces instead: `Card;` names an existing model, and
-// `Cash(amount: int64);` or `Unknown();` declares a model inside the union.
+// `Cash(amount: int64);` or `Unknown();` declares a model inside the union. Its operations follow
+// the variants.
 // An error model is declared with `err` in place of `model` (`err NotFound(id: string)`, or
 // `` `union err StatementError { NotFound; TooLate(); } ``): it is always a value model.
-model_def: annotation* (MODEL | ERR) ID (LPAREN model_field_list? RPAREN | LCURLY union_variant_list? RCURLY);
+model_def: annotation* (MODEL | ERR) ID
+    ( LPAREN model_field_list? RPAREN model_impl? permissions? (LCURLY model_member* RCURLY)?
+    | permissions? LCURLY union_variant_list? model_member* RCURLY
+    );
+
+model_impl: IMPL ID;
+
+// An operation of a model: a vajram called on a value, `acc.currentBalance()`. `this` is implicit,
+// an immutable borrow of the value; an operation that mutates it marks its name with `*`, as it is
+// called: `vj *deposit(amountMinor: int64)`, called `acc.*deposit(...)`. `*vj` (an external
+// effect) and `*name` (mutates the value) are independent.
+// An operation without a body (`;`) must be provided by every implementation of the model.
+// An ending vajram (`end commit(...)`, `*end` for an effect) takes the value over and ends it.
+// The default end (`end { ... }`, `*end ~<E> { ... }`) has no name, no inputs and no output type:
+// only the runtime calls it.
+model_member: operation_def | ending_def | default_end_def;
+
+operation_def: annotation* MUTATION? VJ MUTATION? ID inputs_decl output_decl injection_decl? permissions? (vajram_body | SEMI);
+
+ending_def: annotation* MUTATION? END ID inputs_decl output_decl injection_decl? permissions? vajram_body;
+
+default_end_def: annotation* MUTATION? END (completion_suffix err_domain?)? injection_decl? vajram_body;
 
 union_variant_list: union_variant (SEMI union_variant)* SEMI?;
 
@@ -286,7 +312,9 @@ model_arg: ID ASSIGN expr;
 
 array_expr: '[' (expr COMMA)* expr? ']';
 
-accessor : (SOON | ERRABLE | DOT | SOON DOT | ERRABLE DOT | SOON ERRABLE DOT | SOON ERRABLE);
+// `.*` calls an operation that mutates its value, lending the value as a mutable borrow:
+// `acc.*deposit(amountMinor = 150)`.
+accessor : (SOON | ERRABLE | DOT | DOT MUTATION | SOON DOT | ERRABLE DOT | SOON ERRABLE DOT | SOON ERRABLE);
 
 func_chain: (func_call_in_output_logic accessor)* func_call_in_output_logic;
 
@@ -334,6 +362,7 @@ TYPE : 'type' ;
 MODEL : 'model' ;
 NEW : 'new' ;
 IMPL: 'impl';
+END: 'end';
 ERR: 'err';
 FROM: 'from';
 

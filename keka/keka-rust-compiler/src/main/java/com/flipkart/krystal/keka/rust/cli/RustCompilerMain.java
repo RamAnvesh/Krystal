@@ -10,6 +10,7 @@ import com.flipkart.krystal.keka.rust.diag.Diagnostic;
 import com.flipkart.krystal.keka.rust.diag.Diagnostics;
 import com.flipkart.krystal.keka.rust.parse.AstBuilder;
 import com.flipkart.krystal.keka.rust.plugin.AnnotationProcessorRunner;
+import com.flipkart.krystal.keka.rust.resolve.OperationDesugarer;
 import com.flipkart.krystal.keka.rust.resolve.Resolver;
 import com.flipkart.krystal.keka.rust.resolve.SymbolTable;
 import java.io.IOException;
@@ -93,7 +94,9 @@ public final class RustCompilerMain {
     Diagnostics diagnostics = new Diagnostics();
     List<AnnotationDefFile> annotationDefs = new ArrayList<>();
     List<ModelFile> modelFiles = new ArrayList<>();
-    List<VajramFile> files = parseAll(srcDir, diagnostics, annotationDefs, modelFiles);
+    List<VajramFile> files =
+        OperationDesugarer.desugar(
+            parseAll(srcDir, diagnostics, annotationDefs, modelFiles), modelFiles, diagnostics);
 
     SymbolTable symbolTable = SymbolTable.build(files, annotationDefs, modelFiles, diagnostics);
     Resolver.validate(files, symbolTable, diagnostics, target);
